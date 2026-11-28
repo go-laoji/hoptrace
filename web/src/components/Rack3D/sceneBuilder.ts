@@ -22,8 +22,18 @@ export interface CableMediaInfo {
   isFiber: boolean;
 }
 
+export interface RackSlotPlaneMeta {
+  rack: Rack;
+  rx: number;
+  rz: number;
+  uTotal: number;
+  equipW: number;
+  frontSlotZ: number;
+  occupiedU: Set<number>;
+}
+
 export interface PickMeta {
-  kind: 'rack' | 'device' | 'endpoint' | 'link' | 'slot';
+  kind: 'rack' | 'device' | 'endpoint' | 'link' | 'slot' | 'slotPlane';
   rack?: Rack;
   device?: Device;
   endpoint?: Endpoint;
@@ -31,6 +41,7 @@ export interface PickMeta {
   mediaInfo?: CableMediaInfo;
   uStart?: number;
   maxAvailableU?: number;
+  slotPlane?: RackSlotPlaneMeta;
 }
 
 export interface BuiltSceneResult {
@@ -649,6 +660,27 @@ export function buildRackSceneGraph(
   const chassisSideMat = trackMat(new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.35, roughness: 0.5 }));
   const serverSideMat = trackMat(new THREE.MeshStandardMaterial({ color: '#27272a', metalness: 0.4, roughness: 0.45 }));
 
+  // 共享 U 位标尺贴图与材质（相同 U 数的机柜复用同一份 CanvasTexture，大幅降低显存占用）
+  const rulerMatCache = new Map<number, THREE.MeshBasicMaterial>();
+  const getRulerMat = (uTotal: number) => {
+    let mat = rulerMatCache.get(uTotal);
+    if (!mat) {
+      const tex = trackTex(createURulerTexture(uTotal));
+      mat = trackMat(new THREE.MeshBasicMaterial({ map: tex }));
+      rulerMatCache.set(uTotal, mat);
+    }
+    return mat;
+  };
+  const slotPlaneMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: '#94a3b8',
+      transparent: true,
+      opacity: 0.04,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+
   // 渲染机柜、网络设备与上架服务器
   for (const pos of rawPositions) {
     const { rack } = pos;
@@ -751,9 +783,7 @@ export function buildRackSceneGraph(
     backMesh.position.set(0, RACK_BASE_HEIGHT + innerH / 2, -rackD / 2 + 0.004);
     rackGroup.add(backMesh);
 
-    const rulerTex = trackTex(createURulerTexture(uTotal));
-    const rulerMat = trackMat(new THREE.MeshBasicMaterial({ map: rulerTex }));
-    const rulerPlane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.036, innerH)), rulerMat);
+    const rulerPlane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.036, innerH)), getRulerMat(uTotal));
     rulerPlane.position.set(-rackW / 2 + 0.022, RACK_BASE_HEIGHT + innerH / 2, rackD / 2 + 0.002);
     rackGroup.add(rulerPlane);
 
@@ -892,34 +922,25 @@ export function buildRackSceneGraph(
       }
     }
 
-    // 3. 渲染空闲 U 位可点击槽位
-    const emptySlotGeo = trackGeo(new THREE.PlaneGeometry(equipW, U_HEIGHT - 0.004));
-    for (let u = 1; u <= uTotal; u++) {
-      if (occupiedU.has(u)) continue;
-      let maxAvail = 0;
-      for (let k = u; k <= uTotal && !occupiedU.has(k); k++) {
-        maxAvail++;
-      }
-      const slotMat = trackMat(
-        new THREE.MeshBasicMaterial({
-          color: '#94a3b8',
-          transparent: true,
-          opacity: 0.12,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        }),
-      );
-      const slotMesh = new THREE.Mesh(emptySlotGeo, slotMat);
-      slotMesh.position.set(0.01, RACK_BASE_HEIGHT + (u - 0.5) * U_HEIGHT, rackD / 2 - 0.015);
-      slotMesh.userData = {
-        kind: 'slot',
+    // 3. 单个机柜只使用 1 个正面热区平面进行空闲 U 位拾取（替代 42 个独立 Mesh，大幅减少 DrawCall）
+    const slotPlaneGeo = trackGeo(new THREE.PlaneGeometry(equipW, innerH));
+    const slotPlaneMesh = new THREE.Mesh(slotPlaneGeo, slotPlaneMat);
+    slotPlaneMesh.position.set(0.01, RACK_BASE_HEIGHT + innerH / 2, rackD / 2 - 0.018);
+    slotPlaneMesh.userData = {
+      kind: 'slotPlane',
+      rack,
+      slotPlane: {
         rack,
-        uStart: u,
-        maxAvailableU: maxAvail,
-      } as PickMeta;
-      rackGroup.add(slotMesh);
-      pickables.push(slotMesh);
-    }
+        rx,
+        rz,
+        uTotal,
+        equipW,
+        frontSlotZ: rz + rackD / 2 - 0.012,
+        occupiedU,
+      },
+    } as PickMeta;
+    rackGroup.add(slotPlaneMesh);
+    pickables.push(slotPlaneMesh);
   }
 
   // 解析链路两端对应的精确端口 3D 锚点
@@ -993,38 +1014,89 @@ export function buildRackSceneGraph(
     const plugGeoFiber = trackGeo(new THREE.BoxGeometry(0.012, 0.01, 0.022));
     const plugGeoCopper = trackGeo(new THREE.BoxGeometry(0.014, 0.012, 0.018));
 
+    // 线缆材质池：按 (颜色 + 介质 + 高亮 + 淡化) 复用，避免百条链路创建上百个独立 Shader/Material
+    const cableMatPool = new Map<string, THREE.MeshStandardMaterial>();
+    const getCableMat = (colorHex: string, isFiber: boolean, highlighted: boolean, dimmed: boolean) => {
+      const key = `${colorHex}:${isFiber ? 1 : 0}:${highlighted ? 1 : 0}:${dimmed ? 1 : 0}`;
+      let mat = cableMatPool.get(key);
+      if (!mat) {
+        mat = trackMat(
+          new THREE.MeshStandardMaterial({
+            color: colorHex,
+            emissive: colorHex,
+            emissiveIntensity: highlighted ? 0.55 : 0.1,
+            roughness: isFiber ? 0.25 : 0.45,
+            metalness: isFiber ? 0.25 : 0.1,
+            transparent: dimmed,
+            opacity: dimmed ? 0.22 : 1,
+          }),
+        );
+        cableMatPool.set(key, mat);
+      }
+      return mat;
+    };
+    const sharedFiberPlugMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 0.75, roughness: 0.25 }),
+    );
+
+    // 同一端口/同一水平高度防重叠分配器（彻底消除线缆重叠产生的 Z-fighting 模糊闪烁）
+    const portUseCount = new Map<string, number>();
+    const staggerPortPos = (raw: THREE.Vector3, rackId: string): THREE.Vector3 => {
+      const key = `${rackId}:${Math.round(raw.x * 100)}:${Math.round(raw.y * 100)}`;
+      const n = portUseCount.get(key) || 0;
+      portUseCount.set(key, n + 1);
+      if (n === 0) return raw.clone();
+      const sign = n % 2 === 1 ? 1 : -1;
+      const step = Math.ceil(n / 2);
+      return new THREE.Vector3(raw.x + sign * step * 0.016, raw.y, raw.z);
+    };
+
+    // 按 (rackId, yBand) 分配互不重叠的水平出线深度，保证同一高度多条横线前后分明
+    const horizontalCombCounter = new Map<string, number>();
+    const allocCombZ = (rackId: string, y: number, baseZ: number, zSign: number) => {
+      const yBand = Math.round(y / 0.025);
+      const key = `${rackId}:${yBand}:${zSign}`;
+      const idx = horizontalCombCounter.get(key) || 0;
+      horizontalCombCounter.set(key, idx + 1);
+      // 每条并行横线间隔 17mm（大于最大线径 14mm），彻底杜绝共面 Z-fighting
+      return baseZ + zSign * (0.032 + idx * 0.017);
+    };
+
+    // 按机柜分配严格唯一的 2D 竖向理线槽坐标 (ductX, ductZ)，永不取模回绕重叠
+    const rackDuctCounter = new Map<string, number>();
+    const allocRackDuct = (rk: RackLayoutMeta) => {
+      const idx = rackDuctCounter.get(rk.rack.id) || 0;
+      rackDuctCounter.set(rk.rack.id, idx + 1);
+      const col = idx % 4;
+      const depthLayer = Math.floor(idx / 4);
+      return {
+        ductX: rk.rightDuctX + 0.016 + col * 0.018,
+        ductZ: rk.frontZ + 0.038 + depthLayer * 0.018,
+      };
+    };
+
     const emitCable = (item: ResolvedLink, waypoints: THREE.Vector3[], drawStartPlug: boolean, drawEndPlug: boolean) => {
       const { link, media } = item;
       const highlighted = isLinkHighlighted(link);
+      const dimmed = !highlighted && anyFocusSelected;
       const colorHex =
         link.status === 'down' ? '#ef4444' : link.status === 'stale' ? '#f59e0b' : media.color;
 
-      const mat = trackMat(
-        new THREE.MeshStandardMaterial({
-          color: colorHex,
-          emissive: colorHex,
-          emissiveIntensity: highlighted ? 0.55 : 0.12,
-          roughness: media.isFiber ? 0.25 : 0.45,
-          metalness: media.isFiber ? 0.25 : 0.1,
-          transparent: !highlighted && anyFocusSelected,
-          opacity: !highlighted && anyFocusSelected ? 0.22 : 0.96,
-        }),
-      );
+      const mat = getCableMat(colorHex, media.isFiber, highlighted, dimmed);
 
-      const path = buildRoundedOrthogonalPath(waypoints, 0.026);
+      const path = buildRoundedOrthogonalPath(waypoints, 0.022);
       if (path.curves.length === 0) return;
-      const radius = highlighted ? media.radius * 1.45 : media.radius;
-      const tubeGeo = trackGeo(new THREE.TubeGeometry(path, Math.min(96, waypoints.length * 14), radius, 8, false));
+      const radius = highlighted ? media.radius * 1.4 : media.radius;
+      // 优化分段数：radialSegments=6、tubularSegments<=56，保持平滑的同时减少 ~50% 三角面
+      const tubularSegments = Math.min(56, Math.max(16, waypoints.length * 8));
+      const tubeGeo = trackGeo(new THREE.TubeGeometry(path, tubularSegments, radius, 6, false));
       const tubeMesh = new THREE.Mesh(tubeGeo, mat);
       tubeMesh.userData = { kind: 'link', link, mediaInfo: media } as PickMeta;
       root.add(tubeMesh);
       pickables.push(tubeMesh);
 
-      // 在端口处渲染接头（光纤 SFP+ 金属模块 / 网线 RJ45 护套）
       const plugGeo = media.isFiber ? plugGeoFiber : plugGeoCopper;
-      const plugMat = media.isFiber
-        ? trackMat(new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 0.75, roughness: 0.25 }))
-        : mat;
+      const plugMat = media.isFiber ? sharedFiberPlugMat : mat;
 
       if (drawStartPlug && waypoints.length >= 1) {
         const p = new THREE.Mesh(plugGeo, plugMat);
@@ -1038,7 +1110,7 @@ export function buildRackSceneGraph(
       }
     };
 
-    // 1) 同机柜内部有序布线：按垂直跨度升序排列，短跨度靠内侧槽道、长跨度靠外侧槽道，避免交叉缠绕
+    // 1) 同机柜内部有序布线：按垂直跨度升序排列，短跨度靠内侧、长跨度靠外侧，严格独立槽位无重叠
     for (const [rackId, list] of intraByRack.entries()) {
       const rkMeta = rackMetaById.get(rackId);
       if (!rkMeta) continue;
@@ -1049,36 +1121,36 @@ export function buildRackSceneGraph(
         return Math.min(x.a!.pos.y, x.b!.pos.y) - Math.min(y.a!.pos.y, y.b!.pos.y);
       });
 
-      list.forEach((item, idx) => {
+      for (const item of list) {
         const a = item.a!;
         const b = item.b!;
+        const posA = staggerPortPos(a.pos, rackId);
+        const posB = staggerPortPos(b.pos, rackId);
         const zSignA = a.isRear ? -1 : 1;
         const zSignB = b.isRear ? -1 : 1;
-        const lane = idx;
-        // 靠右侧理线槽分层排布，每条线有独立的 X 和 Z 槽位
-        const ductX = rkMeta.rightDuctX + (lane % 5) * 0.013;
-        const plugOutA = 0.032 + (lane % 4) * 0.008;
-        const plugOutB = 0.032 + (lane % 4) * 0.008;
-        const ductZ = rkMeta.frontZ + 0.04 + Math.floor(lane / 5) * 0.014;
+        const { ductX, ductZ } = allocRackDuct(rkMeta);
+        const combZA = allocCombZ(rackId, posA.y, posA.z, zSignA);
+        const combZB = allocCombZ(rackId, posB.y, posB.z, zSignB);
 
         const waypoints = [
-          a.pos,
-          new THREE.Vector3(a.pos.x, a.pos.y, a.pos.z + zSignA * plugOutA),
-          new THREE.Vector3(ductX, a.pos.y, ductZ),
-          new THREE.Vector3(ductX, b.pos.y, ductZ),
-          new THREE.Vector3(b.pos.x, b.pos.y, b.pos.z + zSignB * plugOutB),
-          b.pos,
+          posA,
+          new THREE.Vector3(posA.x, posA.y, combZA),
+          new THREE.Vector3(ductX, posA.y, combZA),
+          new THREE.Vector3(ductX, posA.y, ductZ),
+          new THREE.Vector3(ductX, posB.y, ductZ),
+          new THREE.Vector3(ductX, posB.y, combZB),
+          new THREE.Vector3(posB.x, posB.y, combZB),
+          posB,
         ];
         emitCable(item, waypoints, true, true);
-      });
+      }
     }
 
-    // 2) 跨机柜顶部桥架有序布线（区间图贪心轨道分配，避免跨机柜走线互相穿插）
+    // 2) 跨机柜顶部桥架有序布线（区间图贪心轨道分配 + 独立槽位，彻底消除 Z-fighting）
     const trayBaseY = maxRackHeight + 0.22;
     if (crossLinks.length > 0 && rawPositions.length > 1) {
-      // 绘制顶部半透明金属走线桥架（直观呈现跨机柜布线通道）
       const traySpanX = Math.max(0.8, maxX - minX + 0.7);
-      const trayGeo = trackGeo(new THREE.BoxGeometry(traySpanX, 0.014, 0.16));
+      const trayGeo = trackGeo(new THREE.BoxGeometry(traySpanX, 0.014, 0.18));
       const trayMat = trackMat(
         new THREE.MeshStandardMaterial({
           color: '#94a3b8',
@@ -1092,7 +1164,6 @@ export function buildRackSceneGraph(
       trayMesh.position.set(0, trayBaseY - 0.012, 0);
       root.add(trayMesh);
 
-      // 按水平跨度升序 + 左端 X 升序排列，贪心分配不重叠的桥架轨道
       crossLinks.sort((x, y) => {
         const spanX = Math.abs(x.a!.pos.x - x.b!.pos.x);
         const spanY = Math.abs(y.a!.pos.x - y.b!.pos.x);
@@ -1101,7 +1172,6 @@ export function buildRackSceneGraph(
       });
 
       const trackIntervals: [number, number][][] = [];
-      const rackDuctCounter = new Map<string, number>();
 
       for (const item of crossLinks) {
         const a = item.a!;
@@ -1127,55 +1197,57 @@ export function buildRackSceneGraph(
           trackIntervals.push([[xMin, xMax]]);
         }
 
-        const idxA = rackDuctCounter.get(a.rackId) || 0;
-        rackDuctCounter.set(a.rackId, idxA + 1);
-        const idxB = rackDuctCounter.get(b.rackId) || 0;
-        rackDuctCounter.set(b.rackId, idxB + 1);
-
-        const ductAX = rkA.rightDuctX + 0.02 + (idxA % 4) * 0.013;
-        const ductBX = rkB.rightDuctX + 0.02 + (idxB % 4) * 0.013;
+        const posA = staggerPortPos(a.pos, a.rackId);
+        const posB = staggerPortPos(b.pos, b.rackId);
+        const ductA = allocRackDuct(rkA);
+        const ductB = allocRackDuct(rkB);
         const zSignA = a.isRear ? -1 : 1;
         const zSignB = b.isRear ? -1 : 1;
-        const plugOutA = 0.036 + (idxA % 3) * 0.008;
-        const plugOutB = 0.036 + (idxB % 3) * 0.008;
+        const combZA = allocCombZ(a.rackId, posA.y, posA.z, zSignA);
+        const combZB = allocCombZ(b.rackId, posB.y, posB.z, zSignB);
 
-        // 桥架内按 4 列 × 多层网格整齐排布
-        const trayZ = ((assignedTrack % 4) - 1.5) * 0.032;
-        const trayY = trayBaseY + Math.floor(assignedTrack / 4) * 0.02;
+        // 桥架内按 5 列 × 多层网格整齐排布（间距 26mm / 22mm，无重叠）
+        const trayZ = ((assignedTrack % 5) - 2) * 0.026;
+        const trayY = trayBaseY + Math.floor(assignedTrack / 5) * 0.022;
 
         const waypoints = [
-          a.pos,
-          new THREE.Vector3(a.pos.x, a.pos.y, a.pos.z + zSignA * plugOutA),
-          new THREE.Vector3(ductAX, a.pos.y, a.pos.z + zSignA * plugOutA),
-          new THREE.Vector3(ductAX, trayY, a.pos.z + zSignA * plugOutA),
-          new THREE.Vector3(ductAX, trayY, trayZ),
-          new THREE.Vector3(ductBX, trayY, trayZ),
-          new THREE.Vector3(ductBX, trayY, b.pos.z + zSignB * plugOutB),
-          new THREE.Vector3(ductBX, b.pos.y, b.pos.z + zSignB * plugOutB),
-          new THREE.Vector3(b.pos.x, b.pos.y, b.pos.z + zSignB * plugOutB),
-          b.pos,
+          posA,
+          new THREE.Vector3(posA.x, posA.y, combZA),
+          new THREE.Vector3(ductA.ductX, posA.y, combZA),
+          new THREE.Vector3(ductA.ductX, posA.y, ductA.ductZ),
+          new THREE.Vector3(ductA.ductX, trayY, ductA.ductZ),
+          new THREE.Vector3(ductA.ductX, trayY, trayZ),
+          new THREE.Vector3(ductB.ductX, trayY, trayZ),
+          new THREE.Vector3(ductB.ductX, trayY, ductB.ductZ),
+          new THREE.Vector3(ductB.ductX, posB.y, ductB.ductZ),
+          new THREE.Vector3(ductB.ductX, posB.y, combZB),
+          new THREE.Vector3(posB.x, posB.y, combZB),
+          posB,
         ];
         emitCable(item, waypoints, true, true);
       }
     }
 
-    // 3) 外部上联（对端不在当前场景中）：沿右侧槽道规整上升至顶部桥架并带终端节点
-    externalLinks.forEach((item, idx) => {
+    // 3) 外部上联：沿独立槽道规整上升至顶部桥架并带终端节点
+    const orbGeo = trackGeo(new THREE.SphereGeometry(0.018, 10, 10));
+    externalLinks.forEach((item) => {
       const anchor = (item.a || item.b)!;
       const rk = rackMetaById.get(anchor.rackId);
       if (!rk) return;
+      const posA = staggerPortPos(anchor.pos, anchor.rackId);
       const zSign = anchor.isRear ? -1 : 1;
-      const ductX = rk.rightDuctX + 0.055 + (idx % 4) * 0.014;
-      const plugOut = 0.036 + (idx % 3) * 0.008;
-      const topEnd = new THREE.Vector3(ductX, trayBaseY + 0.05, rk.rz);
+      const duct = allocRackDuct(rk);
+      const combZ = allocCombZ(anchor.rackId, posA.y, posA.z, zSign);
+      const topEnd = new THREE.Vector3(duct.ductX, trayBaseY + 0.05, rk.rz);
 
       emitCable(
         item,
         [
-          anchor.pos,
-          new THREE.Vector3(anchor.pos.x, anchor.pos.y, anchor.pos.z + zSign * plugOut),
-          new THREE.Vector3(ductX, anchor.pos.y, anchor.pos.z + zSign * plugOut),
-          new THREE.Vector3(ductX, topEnd.y, anchor.pos.z + zSign * plugOut),
+          posA,
+          new THREE.Vector3(posA.x, posA.y, combZ),
+          new THREE.Vector3(duct.ductX, posA.y, combZ),
+          new THREE.Vector3(duct.ductX, posA.y, duct.ductZ),
+          new THREE.Vector3(duct.ductX, topEnd.y, duct.ductZ),
           topEnd,
         ],
         true,
@@ -1184,10 +1256,8 @@ export function buildRackSceneGraph(
 
       const orbColor =
         item.link.status === 'down' ? '#ef4444' : item.link.status === 'stale' ? '#f59e0b' : item.media.color;
-      const orbMat = trackMat(
-        new THREE.MeshStandardMaterial({ color: orbColor, emissive: orbColor, emissiveIntensity: 0.35 }),
-      );
-      const orb = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.02, 12, 12)), orbMat);
+      const orbMat = getCableMat(orbColor, item.media.isFiber, false, false);
+      const orb = new THREE.Mesh(orbGeo, orbMat);
       orb.position.copy(topEnd);
       orb.userData = { kind: 'link', link: item.link, mediaInfo: item.media } as PickMeta;
       root.add(orb);

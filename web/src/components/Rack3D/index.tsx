@@ -3,7 +3,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { Device, Endpoint, Rack, RackLink, RackScene } from '@/services/hoptrace';
-import { buildRackSceneGraph, type BuiltSceneResult, type PickMeta } from './sceneBuilder';
+import {
+  buildRackSceneGraph,
+  type BuiltSceneResult,
+  type PickMeta,
+  RACK_BASE_HEIGHT,
+  U_HEIGHT,
+} from './sceneBuilder';
 
 export type CameraPreset = 'iso' | 'front' | 'rear' | 'top';
 
@@ -58,7 +64,7 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
   const builtRef = useRef<BuiltSceneResult | null>(null);
   const targetCameraPosRef = useRef<THREE.Vector3 | null>(null);
   const targetLookAtRef = useRef<THREE.Vector3 | null>(null);
-  const hoveredSlotMeshRef = useRef<THREE.Mesh | null>(null);
+  const requestRenderRef = useRef<() => void>(() => {});
 
   const callbacksRef = useRef({
     onSelectRack,
@@ -92,10 +98,10 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
     cameraRef.current = camera;
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // 限制 DPR 上限为 1.5，兼顾 Retina 清晰度与 GPU 填充率
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(width, h);
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.enabled = false;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
     el.appendChild(renderer.domElement);
@@ -103,26 +109,22 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
+    controls.dampingFactor = 0.1;
     controls.maxPolarAngle = Math.PI * 0.49;
     controls.minDistance = 0.7;
     controls.maxDistance = 24;
     controls.target.set(0, 1.0, 0);
     controlsRef.current = controls;
 
-    // 灯光系统（明亮柔和的日间机房照明，确保深色设备面板细节清晰可见）
-    const ambient = new THREE.AmbientLight('#ffffff', 1.15);
+    // 灯光系统（无阴影贴图开销，使用柔和三点布光保持金属质感）
+    const ambient = new THREE.AmbientLight('#ffffff', 1.2);
     scene.add(ambient);
 
     const hemi = new THREE.HemisphereLight('#ffffff', '#cbd5e1', 0.95);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight('#ffffff', 1.35);
+    const keyLight = new THREE.DirectionalLight('#ffffff', 1.25);
     keyLight.position.set(5, 8, 7);
-    keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(1024, 1024);
-    keyLight.shadow.camera.near = 0.5;
-    keyLight.shadow.camera.far = 25;
     scene.add(keyLight);
 
     const fillLight = new THREE.DirectionalLight('#e0f2fe', 0.65);
@@ -138,25 +140,136 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
     });
     const floor = new THREE.Mesh(floorGeo, floorMat);
     floor.rotation.x = -Math.PI / 2;
-    floor.receiveShadow = true;
     scene.add(floor);
 
     const grid = new THREE.GridHelper(32, 32, '#94a3b8', '#cbd5e1');
     grid.position.y = 0.002;
     scene.add(grid);
 
-    // Raycaster 交互
+    // 全局复用的单个空槽位悬停高亮框（替代 42*N 个独立槽位 Mesh）
+    const slotHighlightGeo = new THREE.PlaneGeometry(1, U_HEIGHT - 0.004);
+    const slotHighlightMat = new THREE.MeshBasicMaterial({
+      color: '#0284c7',
+      transparent: true,
+      opacity: 0.42,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const slotHighlightMesh = new THREE.Mesh(slotHighlightGeo, slotHighlightMat);
+    slotHighlightMesh.visible = false;
+    scene.add(slotHighlightMesh);
+
+    // 按需渲染调度器：静止时 0 帧渲染，交互/聚焦动画时流畅 60fps
+    let rafId = 0;
+    let needsRender = true;
+    let isOrbiting = false;
+    const clock = new THREE.Clock();
+
+    const renderLoop = () => {
+      rafId = 0;
+      if (document.hidden) return;
+
+      let keepRunning = false;
+      const built = builtRef.current;
+
+      // 告警机柜呼吸灯（仅存在告警机柜时运行）
+      if (built && built.pulsingMaterials.length > 0) {
+        const t = clock.getElapsedTime();
+        const intensity = 0.6 + Math.sin(t * 4) * 0.45;
+        for (const mat of built.pulsingMaterials) {
+          mat.emissiveIntensity = intensity;
+        }
+        needsRender = true;
+        keepRunning = true;
+      }
+
+      // 平滑相机聚焦过渡
+      if (targetCameraPosRef.current && targetLookAtRef.current) {
+        camera.position.lerp(targetCameraPosRef.current, 0.14);
+        controls.target.lerp(targetLookAtRef.current, 0.14);
+        needsRender = true;
+        if (
+          camera.position.distanceTo(targetCameraPosRef.current) < 0.015 &&
+          controls.target.distanceTo(targetLookAtRef.current) < 0.015
+        ) {
+          camera.position.copy(targetCameraPosRef.current);
+          controls.target.copy(targetLookAtRef.current);
+          targetCameraPosRef.current = null;
+          targetLookAtRef.current = null;
+        } else {
+          keepRunning = true;
+        }
+      }
+
+      const prevCamPos = camera.position.clone();
+      controls.update();
+      if (isOrbiting || prevCamPos.distanceToSquared(camera.position) > 1e-7) {
+        needsRender = true;
+        keepRunning = true;
+      }
+
+      if (needsRender) {
+        needsRender = false;
+        renderer.render(scene, camera);
+      }
+
+      if (keepRunning) {
+        rafId = requestAnimationFrame(renderLoop);
+      }
+    };
+
+    const requestRender = () => {
+      needsRender = true;
+      if (!rafId && !document.hidden) {
+        rafId = requestAnimationFrame(renderLoop);
+      }
+    };
+    requestRenderRef.current = requestRender;
+
+    controls.addEventListener('start', () => {
+      isOrbiting = true;
+      requestRender();
+    });
+    controls.addEventListener('end', () => {
+      isOrbiting = false;
+      requestRender();
+    });
+    controls.addEventListener('change', requestRender);
+
+    const onVisibilityChange = () => {
+      if (!document.hidden) requestRender();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    // Raycaster 交互（rAF 节流 + 拖拽时跳过拾取）
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     let pointerDownPos = { x: 0, y: 0 };
+    let isPointerDown = false;
+    let moveRafId = 0;
+    let lastMoveEvent: PointerEvent | null = null;
 
-    const resetHoveredSlot = () => {
-      if (hoveredSlotMeshRef.current) {
-        const mat = hoveredSlotMeshRef.current.material as THREE.MeshBasicMaterial;
-        mat.color.set('#94a3b8');
-        mat.opacity = 0.12;
-        hoveredSlotMeshRef.current = null;
+    const resolveMetaFromHit = (hit: THREE.Intersection | null): PickMeta | null => {
+      if (!hit) return null;
+      const raw = hit.object.userData as PickMeta | undefined;
+      if (!raw) return null;
+      if (raw.kind === 'slotPlane' && raw.slotPlane) {
+        const sp = raw.slotPlane;
+        const u = Math.floor((hit.point.y - RACK_BASE_HEIGHT) / U_HEIGHT) + 1;
+        if (u < 1 || u > sp.uTotal || sp.occupiedU.has(u)) {
+          return { kind: 'rack', rack: sp.rack };
+        }
+        let maxAvail = 0;
+        for (let k = u; k <= sp.uTotal && !sp.occupiedU.has(k); k++) maxAvail++;
+        return {
+          kind: 'slot',
+          rack: sp.rack,
+          uStart: u,
+          maxAvailableU: maxAvail,
+          slotPlane: sp,
+        };
       }
+      return raw;
     };
 
     const pickHit = (clientX: number, clientY: number): THREE.Intersection | null => {
@@ -168,27 +281,44 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
       raycaster.setFromCamera(pointer, camera);
       const hits = raycaster.intersectObjects(built.pickables, false);
       if (hits.length === 0) return null;
-      // 优先命中设备、服务器、线缆、空闲 U 槽位，其次才是机柜框架
       return (
         hits.find((hit) => hit.object.userData?.kind === 'device') ||
         hits.find((hit) => hit.object.userData?.kind === 'endpoint') ||
         hits.find((hit) => hit.object.userData?.kind === 'link') ||
-        hits.find((hit) => hit.object.userData?.kind === 'slot') ||
+        hits.find((hit) => hit.object.userData?.kind === 'slotPlane') ||
         hits[0]
       );
     };
 
-    const onPointerMove = (e: PointerEvent) => {
+    const hideSlotHighlight = () => {
+      if (slotHighlightMesh.visible) {
+        slotHighlightMesh.visible = false;
+        requestRender();
+      }
+    };
+
+    const processPointerMove = () => {
+      moveRafId = 0;
+      const e = lastMoveEvent;
+      if (!e || isPointerDown) return;
       const rect = el.getBoundingClientRect();
       const hit = pickHit(e.clientX, e.clientY);
-      const meta = (hit?.object.userData as PickMeta) || null;
+      const meta = resolveMetaFromHit(hit);
 
-      resetHoveredSlot();
-      if (hit && meta?.kind === 'slot' && hit.object instanceof THREE.Mesh) {
-        const mat = hit.object.material as THREE.MeshBasicMaterial;
-        mat.color.set('#0284c7');
-        mat.opacity = 0.45;
-        hoveredSlotMeshRef.current = hit.object;
+      if (meta?.kind === 'slot' && meta.slotPlane && meta.uStart) {
+        const sp = meta.slotPlane;
+        slotHighlightMesh.scale.set(sp.equipW, 1, 1);
+        slotHighlightMesh.position.set(
+          sp.rx + 0.01,
+          RACK_BASE_HEIGHT + (meta.uStart - 0.5) * U_HEIGHT,
+          sp.frontSlotZ,
+        );
+        if (!slotHighlightMesh.visible) {
+          slotHighlightMesh.visible = true;
+        }
+        requestRender();
+      } else {
+        hideSlotHighlight();
       }
 
       if (meta) {
@@ -200,19 +330,30 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
       }
     };
 
+    const onPointerMove = (e: PointerEvent) => {
+      if (isPointerDown) return;
+      lastMoveEvent = e;
+      if (!moveRafId) {
+        moveRafId = requestAnimationFrame(processPointerMove);
+      }
+    };
+
     const onPointerDown = (e: PointerEvent) => {
+      isPointerDown = true;
       pointerDownPos = { x: e.clientX, y: e.clientY };
-      // 用户手动操作时取消自动平滑跳转
       targetCameraPosRef.current = null;
       targetLookAtRef.current = null;
+      hideSlotHighlight();
+      setHover(null);
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      isPointerDown = false;
       const dx = e.clientX - pointerDownPos.x;
       const dy = e.clientY - pointerDownPos.y;
-      if (Math.hypot(dx, dy) > 5) return; // 拖拽旋转不触发点击
+      if (Math.hypot(dx, dy) > 5) return;
       const hit = pickHit(e.clientX, e.clientY);
-      const meta = (hit?.object.userData as PickMeta) || null;
+      const meta = resolveMetaFromHit(hit);
       if (!meta) {
         callbacksRef.current.onSelectDevice?.(null);
         callbacksRef.current.onSelectEndpoint?.(null);
@@ -236,7 +377,8 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
     };
 
     const onPointerLeave = () => {
-      resetHoveredSlot();
+      isPointerDown = false;
+      hideSlotHighlight();
       setHover(null);
     };
 
@@ -251,44 +393,16 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
       camera.aspect = w / nh;
       camera.updateProjectionMatrix();
       renderer.setSize(w, nh);
+      requestRender();
     });
     resizeObserver.observe(el);
 
-    let rafId = 0;
-    const clock = new THREE.Clock();
-    const animate = () => {
-      rafId = requestAnimationFrame(animate);
-      const t = clock.getElapsedTime();
-
-      // 告警机柜状态灯脉冲动画
-      const built = builtRef.current;
-      if (built && built.pulsingMaterials.length > 0) {
-        const intensity = 0.6 + Math.sin(t * 4) * 0.45;
-        for (const mat of built.pulsingMaterials) {
-          mat.emissiveIntensity = intensity;
-        }
-      }
-
-      // 平滑相机聚焦过渡
-      if (targetCameraPosRef.current && targetLookAtRef.current) {
-        camera.position.lerp(targetCameraPosRef.current, 0.1);
-        controls.target.lerp(targetLookAtRef.current, 0.1);
-        if (
-          camera.position.distanceTo(targetCameraPosRef.current) < 0.02 &&
-          controls.target.distanceTo(targetLookAtRef.current) < 0.02
-        ) {
-          targetCameraPosRef.current = null;
-          targetLookAtRef.current = null;
-        }
-      }
-
-      controls.update();
-      renderer.render(scene, camera);
-    };
-    animate();
+    requestRender();
 
     return () => {
-      cancelAnimationFrame(rafId);
+      if (rafId) cancelAnimationFrame(rafId);
+      if (moveRafId) cancelAnimationFrame(moveRafId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       resizeObserver.disconnect();
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
@@ -299,6 +413,8 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
         builtRef.current.dispose();
         builtRef.current = null;
       }
+      slotHighlightGeo.dispose();
+      slotHighlightMat.dispose();
       floorGeo.dispose();
       floorMat.dispose();
       controls.dispose();
@@ -313,7 +429,6 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
   useEffect(() => {
     const scene = sceneRef.current;
     if (!scene) return;
-    hoveredSlotMeshRef.current = null;
 
     if (builtRef.current) {
       scene.remove(builtRef.current.root);
@@ -331,6 +446,7 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
     });
     scene.add(built.root);
     builtRef.current = built;
+    requestRenderRef.current();
   }, [sceneData, selectedRackId, selectedDeviceId, selectedEndpointId, selectedLinkId, showLinks, showLabels]);
 
   // 视角预设或选中机柜变更时平滑定位相机
@@ -370,6 +486,7 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
 
     targetCameraPosRef.current = nextPos;
     targetLookAtRef.current = focusCenter.clone();
+    requestRenderRef.current();
   }, [cameraPreset, presetVersion, selectedRackId, selectedDeviceId, selectedEndpointId, sceneData.racks.length]);
 
   return (
