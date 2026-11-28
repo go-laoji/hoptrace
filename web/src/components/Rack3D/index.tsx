@@ -109,7 +109,9 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.1;
+    controls.dampingFactor = 0.08;
+    controls.rotateSpeed = 0.85;
+    controls.zoomSpeed = 0.9;
     controls.maxPolarAngle = Math.PI * 0.49;
     controls.minDistance = 0.7;
     controls.maxDistance = 24;
@@ -159,15 +161,24 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
     slotHighlightMesh.visible = false;
     scene.add(slotHighlightMesh);
 
-    // 按需渲染调度器：静止时 0 帧渲染，交互/聚焦动画时流畅 60fps
+    // 按需渲染调度器：单路 rAF 防重入，拖拽/滚轮/阻尼/聚焦全程 60fps，静止时 0 帧零开销
     let rafId = 0;
+    let inRenderLoop = false;
     let needsRender = true;
     let isOrbiting = false;
+    let dampingGraceUntil = 0;
     const clock = new THREE.Clock();
+
+    const scheduleNextFrame = () => {
+      if (!rafId && !document.hidden) {
+        rafId = requestAnimationFrame(renderLoop);
+      }
+    };
 
     const renderLoop = () => {
       rafId = 0;
       if (document.hidden) return;
+      inRenderLoop = true;
 
       let keepRunning = false;
       const built = builtRef.current;
@@ -201,9 +212,9 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
         }
       }
 
-      const prevCamPos = camera.position.clone();
-      controls.update();
-      if (isOrbiting || prevCamPos.distanceToSquared(camera.position) > 1e-7) {
+      // OrbitControls.update() 在阻尼/旋转/缩放生效时返回 true；inRenderLoop 阻止 'change' 重复注册 rAF
+      const didOrbitChange = controls.update();
+      if (isOrbiting || didOrbitChange || performance.now() < dampingGraceUntil) {
         needsRender = true;
         keepRunning = true;
       }
@@ -213,15 +224,16 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
         renderer.render(scene, camera);
       }
 
+      inRenderLoop = false;
       if (keepRunning) {
-        rafId = requestAnimationFrame(renderLoop);
+        scheduleNextFrame();
       }
     };
 
     const requestRender = () => {
       needsRender = true;
-      if (!rafId && !document.hidden) {
-        rafId = requestAnimationFrame(renderLoop);
+      if (!inRenderLoop) {
+        scheduleNextFrame();
       }
     };
     requestRenderRef.current = requestRender;
@@ -232,9 +244,16 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
     });
     controls.addEventListener('end', () => {
       isOrbiting = false;
+      dampingGraceUntil = performance.now() + 450;
       requestRender();
     });
     controls.addEventListener('change', requestRender);
+
+    const onWheel = () => {
+      dampingGraceUntil = performance.now() + 450;
+      requestRender();
+    };
+    renderer.domElement.addEventListener('wheel', onWheel, { passive: true });
 
     const onVisibilityChange = () => {
       if (!document.hidden) requestRender();
@@ -246,6 +265,7 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
     const pointer = new THREE.Vector2();
     let pointerDownPos = { x: 0, y: 0 };
     let isPointerDown = false;
+    let hasHover = false;
     let moveRafId = 0;
     let lastMoveEvent: PointerEvent | null = null;
 
@@ -323,10 +343,14 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
 
       if (meta) {
         renderer.domElement.style.cursor = 'pointer';
+        hasHover = true;
         setHover({ x: e.clientX - rect.left, y: e.clientY - rect.top, meta });
       } else {
         renderer.domElement.style.cursor = 'grab';
-        setHover(null);
+        if (hasHover) {
+          hasHover = false;
+          setHover(null);
+        }
       }
     };
 
@@ -344,7 +368,10 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
       targetCameraPosRef.current = null;
       targetLookAtRef.current = null;
       hideSlotHighlight();
-      setHover(null);
+      if (hasHover) {
+        hasHover = false;
+        setHover(null);
+      }
     };
 
     const onPointerUp = (e: PointerEvent) => {
@@ -379,7 +406,10 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
     const onPointerLeave = () => {
       isPointerDown = false;
       hideSlotHighlight();
-      setHover(null);
+      if (hasHover) {
+        hasHover = false;
+        setHover(null);
+      }
     };
 
     renderer.domElement.addEventListener('pointermove', onPointerMove);
@@ -404,6 +434,7 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
       if (moveRafId) cancelAnimationFrame(moveRafId);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       resizeObserver.disconnect();
+      renderer.domElement.removeEventListener('wheel', onWheel);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
