@@ -479,6 +479,29 @@ type Stats struct {
 	DevicesByRole     []KV
 	EndpointsByType   []KV
 	RecentEvents      []*EndpointEvent
+	HotInterfaces     []*HotInterface
+}
+
+// HotInterface 仪表盘高流量/高使用率接口监控项。
+type HotInterface struct {
+	DeviceID       uint
+	DeviceName     string
+	DeviceIP       string
+	IfIndex        int
+	IfName         string
+	Kind           string
+	SpeedMbps      int64
+	InBps          int64
+	OutBps         int64
+	TotalBps       int64
+	UtilizationPct float64
+	InErrors       int64
+	OutErrors      int64
+	PeerKind       string // device / endpoint / neighbor / ""
+	PeerName       string
+	PeerPort       string
+	PeerID         uint
+	Level          string // critical / warning / normal
 }
 
 // KV 名称-数量。

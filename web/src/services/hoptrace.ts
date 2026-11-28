@@ -55,6 +55,27 @@ export interface EndpointEvent {
   at: string;
 }
 
+export interface HotInterface {
+  deviceId: string;
+  deviceName: string;
+  deviceIp: string;
+  ifIndex: number;
+  ifName: string;
+  kind: string;
+  speedMbps: string;
+  inBps: string;
+  outBps: string;
+  totalBps: string;
+  utilizationPct: number;
+  inErrors: string;
+  outErrors: string;
+  peerKind: 'device' | 'endpoint' | 'neighbor' | '' | string;
+  peerName: string;
+  peerPort: string;
+  peerId: string;
+  level: 'critical' | 'warning' | 'normal' | string;
+}
+
 export interface DashboardData {
   devicesTotal: string;
   devicesOnline: string;
@@ -70,6 +91,7 @@ export interface DashboardData {
   devicesByRole: KV[];
   endpointsByType: KV[];
   recentEvents: EndpointEvent[];
+  hotInterfaces?: HotInterface[];
 }
 
 export interface DeviceBoard {

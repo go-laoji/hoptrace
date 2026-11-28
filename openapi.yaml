@@ -1853,6 +1853,10 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/hoptrace.v1.EndpointEvent'
+                hotInterfaces:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.HotInterface'
         hoptrace.v1.Device:
             type: object
             properties:
@@ -2174,6 +2178,47 @@ components:
             type: object
             properties:
                 id:
+                    type: string
+        hoptrace.v1.HotInterface:
+            type: object
+            properties:
+                deviceId:
+                    type: string
+                deviceName:
+                    type: string
+                deviceIp:
+                    type: string
+                ifIndex:
+                    type: integer
+                    format: int32
+                ifName:
+                    type: string
+                kind:
+                    type: string
+                speedMbps:
+                    type: string
+                inBps:
+                    type: string
+                outBps:
+                    type: string
+                totalBps:
+                    type: string
+                utilizationPct:
+                    type: number
+                    format: double
+                inErrors:
+                    type: string
+                outErrors:
+                    type: string
+                peerKind:
+                    type: string
+                peerName:
+                    type: string
+                peerPort:
+                    type: string
+                peerId:
+                    type: string
+                level:
                     type: string
         hoptrace.v1.Interface:
             type: object

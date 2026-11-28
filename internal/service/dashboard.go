@@ -38,6 +38,7 @@ func (s *DashboardService) GetDashboard(ctx context.Context, _ *emptypb.Empty) (
 		DevicesByRole:      make([]*v1.KV, 0, len(st.DevicesByRole)),
 		EndpointsByType:    make([]*v1.KV, 0, len(st.EndpointsByType)),
 		RecentEvents:       make([]*v1.EndpointEvent, 0, len(st.RecentEvents)),
+		HotInterfaces:      make([]*v1.HotInterface, 0, len(st.HotInterfaces)),
 	}
 	for _, kv := range st.DevicesByRole {
 		reply.DevicesByRole = append(reply.DevicesByRole, &v1.KV{Name: kv.Name, Value: kv.Value})
@@ -47,6 +48,28 @@ func (s *DashboardService) GetDashboard(ctx context.Context, _ *emptypb.Empty) (
 	}
 	for _, ev := range st.RecentEvents {
 		reply.RecentEvents = append(reply.RecentEvents, toProtoEvent(ev))
+	}
+	for _, hi := range st.HotInterfaces {
+		reply.HotInterfaces = append(reply.HotInterfaces, &v1.HotInterface{
+			DeviceId:       int64(hi.DeviceID),
+			DeviceName:     hi.DeviceName,
+			DeviceIp:       hi.DeviceIP,
+			IfIndex:        int32(hi.IfIndex),
+			IfName:         hi.IfName,
+			Kind:           hi.Kind,
+			SpeedMbps:      hi.SpeedMbps,
+			InBps:          hi.InBps,
+			OutBps:         hi.OutBps,
+			TotalBps:       hi.TotalBps,
+			UtilizationPct: hi.UtilizationPct,
+			InErrors:       hi.InErrors,
+			OutErrors:      hi.OutErrors,
+			PeerKind:       hi.PeerKind,
+			PeerName:       hi.PeerName,
+			PeerPort:       hi.PeerPort,
+			PeerId:         int64(hi.PeerID),
+			Level:          hi.Level,
+		})
 	}
 	return reply, nil
 }
