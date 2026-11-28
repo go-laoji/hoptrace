@@ -82,6 +82,7 @@ type EndpointFilter struct {
 	Type       string
 	DeviceID   uint
 	AccessType string
+	Rackable   string
 }
 
 // EventFilter 事件查询过滤条件。

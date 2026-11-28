@@ -26,7 +26,8 @@ func TestRackLifecycleAndScene(t *testing.T) {
 	ctx := context.Background()
 	siteUC := biz.NewSiteUsecase(NewSiteRepo(d))
 	devRepo := NewDeviceRepo(d)
-	rackUC := biz.NewRackUsecase(NewRackRepo(d), devRepo, NewSiteRepo(d))
+	epRepo := NewEndpointRepo(d)
+	rackUC := biz.NewRackUsecase(NewRackRepo(d), devRepo, epRepo, NewSiteRepo(d))
 
 	site, err := siteUC.Create(ctx, &biz.Site{Name: "核心机房A", Code: "DC-A", Type: biz.SiteTypeDatacenter})
 	if err != nil {
@@ -114,6 +115,32 @@ func TestRackLifecycleAndScene(t *testing.T) {
 	}
 	if scene.Racks[0].UsedU != 3 || scene.Racks[0].FreeU != 39 {
 		t.Fatalf("unexpected r1 usage: used=%d free=%d", scene.Racks[0].UsedU, scene.Racks[0].FreeU)
+	}
+
+	// 测试服务器终端上架、与网络设备 U 位冲突检测及场景自动合成接入链路
+	epPO := &EndpointPO{
+		MAC: "aa:bb:cc:dd:ee:01", IP: "10.0.1.10", Name: "DB-Server-01",
+		Type: biz.TypeServer, Status: biz.EndpointOnline,
+		DeviceID: d1.ID, IfIndex: 10, IfName: "GigabitEthernet0/0/10",
+		FirstSeen: now, LastSeen: now,
+	}
+	d.db.Create(epPO)
+	// 与 d1 (38..39) 冲突
+	if _, err := rackUC.MountEndpoint(ctx, r1.ID, epPO.ID, 38, 2, "front"); !errors.Is(err, biz.ErrRackUConflict) {
+		t.Fatalf("expected ErrRackUConflict for endpoint, got %v", err)
+	}
+	if _, err := rackUC.MountEndpoint(ctx, r1.ID, epPO.ID, 10, 2, "front"); err != nil {
+		t.Fatalf("mount endpoint: %v", err)
+	}
+	scene2, err := rackUC.GetScene(ctx, site.ID, 0)
+	if err != nil {
+		t.Fatalf("GetScene after endpoint mount: %v", err)
+	}
+	if len(scene2.Endpoints) != 1 || len(scene2.Links) != 3 {
+		t.Fatalf("expected 1 mounted endpoint & 3 links, got endpoints=%d links=%d", len(scene2.Endpoints), len(scene2.Links))
+	}
+	if err := rackUC.UnmountEndpoint(ctx, r1.ID, epPO.ID); err != nil {
+		t.Fatalf("unmount endpoint: %v", err)
 	}
 
 	// 下架并删除

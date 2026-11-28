@@ -112,6 +112,28 @@ func (s *RackService) UnmountDevice(ctx context.Context, req *v1.UnmountDeviceRe
 	return &emptypb.Empty{}, nil
 }
 
+func (s *RackService) MountEndpoint(ctx context.Context, req *v1.MountEndpointRequest) (*v1.Endpoint, error) {
+	ep, err := s.uc.MountEndpoint(
+		ctx,
+		uint(req.GetRackId()),
+		uint(req.GetEndpointId()),
+		int(req.GetUStart()),
+		int(req.GetUHeight()),
+		req.GetSide(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	return toProtoEndpoint(ep), nil
+}
+
+func (s *RackService) UnmountEndpoint(ctx context.Context, req *v1.UnmountEndpointRequest) (*emptypb.Empty, error) {
+	if err := s.uc.UnmountEndpoint(ctx, uint(req.GetRackId()), uint(req.GetEndpointId())); err != nil {
+		return nil, err
+	}
+	return &emptypb.Empty{}, nil
+}
+
 func (s *RackService) GetRackScene(ctx context.Context, req *v1.GetRackSceneRequest) (*v1.RackScene, error) {
 	sc, err := s.uc.GetScene(ctx, uint(req.GetSiteId()), uint(req.GetRackId()))
 	if err != nil {
@@ -122,6 +144,7 @@ func (s *RackService) GetRackScene(ctx context.Context, req *v1.GetRackSceneRequ
 		Devices:    make([]*v1.Device, 0, len(sc.Devices)),
 		Links:      make([]*v1.RackLink, 0, len(sc.Links)),
 		Interfaces: make([]*v1.Interface, 0, len(sc.Interfaces)),
+		Endpoints:  make([]*v1.Endpoint, 0, len(sc.Endpoints)),
 	}
 	for _, r := range sc.Racks {
 		out.Racks = append(out.Racks, toProtoRack(r))
@@ -131,6 +154,9 @@ func (s *RackService) GetRackScene(ctx context.Context, req *v1.GetRackSceneRequ
 	}
 	for _, it := range sc.Interfaces {
 		out.Interfaces = append(out.Interfaces, toProtoInterface(it))
+	}
+	for _, ep := range sc.Endpoints {
+		out.Endpoints = append(out.Endpoints, toProtoEndpoint(ep))
 	}
 	for _, l := range sc.Links {
 		out.Links = append(out.Links, &v1.RackLink{
@@ -147,6 +173,8 @@ func (s *RackService) GetRackScene(ctx context.Context, req *v1.GetRackSceneRequ
 			Kind:        l.Kind,
 			Status:      l.Status,
 			Members:     l.Members,
+			AIsEndpoint: l.AIsEndpoint,
+			BIsEndpoint: l.BIsEndpoint,
 		})
 	}
 	return out, nil

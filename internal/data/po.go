@@ -284,6 +284,11 @@ type EndpointPO struct {
 	PendingDeviceID uint
 	PendingIfIndex  int
 	PendingRounds   int
+	Rackable        bool   `gorm:"index"`
+	RackID          uint   `gorm:"index"`
+	RackUStart      int
+	RackUHeight     int
+	RackSide        string `gorm:"size:16"`
 }
 
 func (EndpointPO) TableName() string { return "endpoints" }
@@ -419,6 +424,7 @@ func endpointToPO(e *biz.Endpoint) *EndpointPO {
 		AccessType: e.AccessType, SSID: e.SSID, APName: e.APName, RSSI: e.RSSI,
 		FirstSeen: e.FirstSeen, LastSeen: e.LastSeen, MissCount: e.MissCount,
 		PendingDeviceID: e.PendingDeviceID, PendingIfIndex: e.PendingIfIndex, PendingRounds: e.PendingRounds,
+		Rackable: e.Rackable, RackID: e.RackID, RackUStart: e.RackUStart, RackUHeight: e.RackUHeight, RackSide: e.RackSide,
 	}
 }
 
@@ -435,6 +441,7 @@ func endpointToBiz(p *EndpointPO) *biz.Endpoint {
 		AccessType: at, SSID: p.SSID, APName: p.APName, RSSI: p.RSSI,
 		FirstSeen: p.FirstSeen, LastSeen: p.LastSeen, MissCount: p.MissCount,
 		PendingDeviceID: p.PendingDeviceID, PendingIfIndex: p.PendingIfIndex, PendingRounds: p.PendingRounds,
+		Rackable: p.Rackable, RackID: p.RackID, RackUStart: p.RackUStart, RackUHeight: p.RackUHeight, RackSide: p.RackSide,
 	}
 }
 

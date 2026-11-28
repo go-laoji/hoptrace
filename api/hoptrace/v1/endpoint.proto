@@ -60,6 +60,11 @@ message Endpoint {
   string ssid = 22;
   string ap_name = 23;
   int32 rssi = 24;
+  bool rackable = 25; // true: 可上架机柜的机房设备(如服务器); false: 普通办公终端
+  int64 rack_id = 26;
+  int32 rack_u_start = 27;
+  int32 rack_u_height = 28;
+  string rack_side = 29;
 }
 
 message EndpointLocation {
@@ -99,6 +104,7 @@ message ListEndpointsRequest {
   int32 page = 6;
   int32 page_size = 7;
   string access_type = 8; // wired / wireless
+  string rackable = 9; // true / false
 }
 message EndpointImportRow {
   string mac = 1;
@@ -132,6 +138,8 @@ message UpdateEndpointRequest {
   string trust = 5;
   string type = 6; // 为空则恢复自动识别
   string remark = 7;
+  bool rackable = 8;
+  bool rackable_specified = 9;
 }
 message DeleteEndpointRequest {
   int64 id = 1;

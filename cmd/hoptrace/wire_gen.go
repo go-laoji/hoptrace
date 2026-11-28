@@ -75,7 +75,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, collector *conf.Colle
 	siteUsecase := biz.NewSiteUsecase(siteRepo)
 	siteService := service.NewSiteService(siteUsecase)
 	rackRepo := data.NewRackRepo(dataData)
-	rackUsecase := biz.NewRackUsecase(rackRepo, deviceRepo, siteRepo)
+	rackUsecase := biz.NewRackUsecase(rackRepo, deviceRepo, endpointRepo, siteRepo)
 	rackService := service.NewRackService(rackUsecase)
 	grpcServer := server.NewGRPCServer(confServer, authUsecase, deviceService, credentialService, discoveryService, topologyService, endpointService, dashboardService, authService, controlService, alertService, ipamService, backupService, siteService, rackService)
 	httpServer := server.NewHTTPServer(confServer, authUsecase, eventBus, deviceService, credentialService, discoveryService, topologyService, endpointService, dashboardService, authService, controlService, alertService, ipamService, backupService, siteService, rackService)

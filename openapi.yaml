@@ -861,6 +861,10 @@ paths:
                   in: query
                   schema:
                     type: string
+                - name: rackable
+                  in: query
+                  schema:
+                    type: string
             responses:
                 "200":
                     description: OK
@@ -1151,6 +1155,26 @@ paths:
                 "200":
                     description: OK
                     content: {}
+    /api/v1/racks/{rackId}/endpoints/{endpointId}:
+        delete:
+            tags:
+                - RackService
+            operationId: RackService_UnmountEndpoint
+            parameters:
+                - name: rackId
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+                - name: endpointId
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content: {}
     /api/v1/racks/{rackId}/mount:
         post:
             tags:
@@ -1175,6 +1199,30 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/hoptrace.v1.Device'
+    /api/v1/racks/{rackId}/mount-endpoint:
+        post:
+            tags:
+                - RackService
+            operationId: RackService_MountEndpoint
+            parameters:
+                - name: rackId
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.MountEndpointRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.Endpoint'
     /api/v1/sites:
         get:
             tags:
@@ -2038,6 +2086,18 @@ components:
                 rssi:
                     type: integer
                     format: int32
+                rackable:
+                    type: boolean
+                rackId:
+                    type: string
+                rackUStart:
+                    type: integer
+                    format: int32
+                rackUHeight:
+                    type: integer
+                    format: int32
+                rackSide:
+                    type: string
         hoptrace.v1.EndpointDetail:
             type: object
             properties:
@@ -2377,6 +2437,21 @@ components:
                     format: int32
                 side:
                     type: string
+        hoptrace.v1.MountEndpointRequest:
+            type: object
+            properties:
+                rackId:
+                    type: string
+                endpointId:
+                    type: string
+                uStart:
+                    type: integer
+                    format: int32
+                uHeight:
+                    type: integer
+                    format: int32
+                side:
+                    type: string
         hoptrace.v1.NetworkAnomaly:
             type: object
             properties:
@@ -2510,6 +2585,10 @@ components:
                     type: array
                     items:
                         type: string
+                aIsEndpoint:
+                    type: boolean
+                bIsEndpoint:
+                    type: boolean
         hoptrace.v1.RackScene:
             type: object
             properties:
@@ -2529,6 +2608,10 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/hoptrace.v1.Interface'
+                endpoints:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.Endpoint'
         hoptrace.v1.RejectControlActionRequest:
             type: object
             properties:
@@ -2880,6 +2963,10 @@ components:
                     type: string
                 remark:
                     type: string
+                rackable:
+                    type: boolean
+                rackableSpecified:
+                    type: boolean
         hoptrace.v1.UpdateRackRequest:
             type: object
             properties:

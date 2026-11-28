@@ -540,8 +540,8 @@ func (uc *EndpointUsecase) Detail(ctx context.Context, id uint) (*Endpoint, []*E
 	return e, locs, evs, nil
 }
 
-// Update 更新台账信息。typ 为空表示恢复自动识别。
-func (uc *EndpointUsecase) Update(ctx context.Context, id uint, name, owner string, tags []string, trust, typ, remark string) (*Endpoint, error) {
+// Update 更新台账信息。typ 为空表示恢复自动识别；rackable 为 nil 表示保持原值。
+func (uc *EndpointUsecase) Update(ctx context.Context, id uint, name, owner string, tags []string, trust, typ, remark string, rackable *bool) (*Endpoint, error) {
 	e, err := uc.repo.Get(ctx, id)
 	if err != nil {
 		return nil, err
@@ -560,6 +560,9 @@ func (uc *EndpointUsecase) Update(ctx context.Context, id uint, name, owner stri
 	} else if e.TypeManual {
 		e.TypeManual = false
 		e.Type = InferEndpointType(e.Vendor, e.Name)
+	}
+	if rackable != nil {
+		e.Rackable = *rackable
 	}
 	if err := uc.repo.Update(ctx, e); err != nil {
 		return nil, err

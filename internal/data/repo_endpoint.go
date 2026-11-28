@@ -61,6 +61,11 @@ func (r *endpointRepo) List(ctx context.Context, f biz.EndpointFilter, page, siz
 	} else if f.AccessType == "wired" {
 		q = q.Where("access_type = ? OR access_type = ''", "wired")
 	}
+	if f.Rackable == "true" {
+		q = q.Where("rackable = ? OR type = ?", true, biz.TypeServer)
+	} else if f.Rackable == "false" {
+		q = q.Where("rackable = ? AND type <> ?", false, biz.TypeServer)
+	}
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err

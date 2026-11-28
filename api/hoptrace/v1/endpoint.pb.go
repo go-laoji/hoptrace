@@ -49,6 +49,11 @@ type Endpoint struct {
 	Ssid          string                 `protobuf:"bytes,22,opt,name=ssid,proto3" json:"ssid,omitempty"`
 	ApName        string                 `protobuf:"bytes,23,opt,name=ap_name,json=apName,proto3" json:"ap_name,omitempty"`
 	Rssi          int32                  `protobuf:"varint,24,opt,name=rssi,proto3" json:"rssi,omitempty"`
+	Rackable      bool                   `protobuf:"varint,25,opt,name=rackable,proto3" json:"rackable,omitempty"` // true: 可上架机柜的机房设备(如服务器); false: 普通办公终端
+	RackId        int64                  `protobuf:"varint,26,opt,name=rack_id,json=rackId,proto3" json:"rack_id,omitempty"`
+	RackUStart    int32                  `protobuf:"varint,27,opt,name=rack_u_start,json=rackUStart,proto3" json:"rack_u_start,omitempty"`
+	RackUHeight   int32                  `protobuf:"varint,28,opt,name=rack_u_height,json=rackUHeight,proto3" json:"rack_u_height,omitempty"`
+	RackSide      string                 `protobuf:"bytes,29,opt,name=rack_side,json=rackSide,proto3" json:"rack_side,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -249,6 +254,41 @@ func (x *Endpoint) GetRssi() int32 {
 		return x.Rssi
 	}
 	return 0
+}
+
+func (x *Endpoint) GetRackable() bool {
+	if x != nil {
+		return x.Rackable
+	}
+	return false
+}
+
+func (x *Endpoint) GetRackId() int64 {
+	if x != nil {
+		return x.RackId
+	}
+	return 0
+}
+
+func (x *Endpoint) GetRackUStart() int32 {
+	if x != nil {
+		return x.RackUStart
+	}
+	return 0
+}
+
+func (x *Endpoint) GetRackUHeight() int32 {
+	if x != nil {
+		return x.RackUHeight
+	}
+	return 0
+}
+
+func (x *Endpoint) GetRackSide() string {
+	if x != nil {
+		return x.RackSide
+	}
+	return ""
 }
 
 type EndpointLocation struct {
@@ -521,6 +561,7 @@ type ListEndpointsRequest struct {
 	Page          int32                  `protobuf:"varint,6,opt,name=page,proto3" json:"page,omitempty"`
 	PageSize      int32                  `protobuf:"varint,7,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	AccessType    string                 `protobuf:"bytes,8,opt,name=access_type,json=accessType,proto3" json:"access_type,omitempty"` // wired / wireless
+	Rackable      string                 `protobuf:"bytes,9,opt,name=rackable,proto3" json:"rackable,omitempty"`                       // true / false
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -607,6 +648,13 @@ func (x *ListEndpointsRequest) GetPageSize() int32 {
 func (x *ListEndpointsRequest) GetAccessType() string {
 	if x != nil {
 		return x.AccessType
+	}
+	return ""
+}
+
+func (x *ListEndpointsRequest) GetRackable() string {
+	if x != nil {
+		return x.Rackable
 	}
 	return ""
 }
@@ -904,16 +952,18 @@ func (x *GetEndpointRequest) GetId() int64 {
 }
 
 type UpdateEndpointRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	Owner         string                 `protobuf:"bytes,3,opt,name=owner,proto3" json:"owner,omitempty"`
-	Tags          []string               `protobuf:"bytes,4,rep,name=tags,proto3" json:"tags,omitempty"`
-	Trust         string                 `protobuf:"bytes,5,opt,name=trust,proto3" json:"trust,omitempty"`
-	Type          string                 `protobuf:"bytes,6,opt,name=type,proto3" json:"type,omitempty"` // 为空则恢复自动识别
-	Remark        string                 `protobuf:"bytes,7,opt,name=remark,proto3" json:"remark,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Id                int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name              string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Owner             string                 `protobuf:"bytes,3,opt,name=owner,proto3" json:"owner,omitempty"`
+	Tags              []string               `protobuf:"bytes,4,rep,name=tags,proto3" json:"tags,omitempty"`
+	Trust             string                 `protobuf:"bytes,5,opt,name=trust,proto3" json:"trust,omitempty"`
+	Type              string                 `protobuf:"bytes,6,opt,name=type,proto3" json:"type,omitempty"` // 为空则恢复自动识别
+	Remark            string                 `protobuf:"bytes,7,opt,name=remark,proto3" json:"remark,omitempty"`
+	Rackable          bool                   `protobuf:"varint,8,opt,name=rackable,proto3" json:"rackable,omitempty"`
+	RackableSpecified bool                   `protobuf:"varint,9,opt,name=rackable_specified,json=rackableSpecified,proto3" json:"rackable_specified,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *UpdateEndpointRequest) Reset() {
@@ -993,6 +1043,20 @@ func (x *UpdateEndpointRequest) GetRemark() string {
 		return x.Remark
 	}
 	return ""
+}
+
+func (x *UpdateEndpointRequest) GetRackable() bool {
+	if x != nil {
+		return x.Rackable
+	}
+	return false
+}
+
+func (x *UpdateEndpointRequest) GetRackableSpecified() bool {
+	if x != nil {
+		return x.RackableSpecified
+	}
+	return false
 }
 
 type DeleteEndpointRequest struct {
@@ -1163,7 +1227,7 @@ var File_hoptrace_v1_endpoint_proto protoreflect.FileDescriptor
 
 const file_hoptrace_v1_endpoint_proto_rawDesc = "" +
 	"\n" +
-	"\x1ahoptrace/v1/endpoint.proto\x12\vhoptrace.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1bgoogle/protobuf/empty.proto\"\xc3\x04\n" +
+	"\x1ahoptrace/v1/endpoint.proto\x12\vhoptrace.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1bgoogle/protobuf/empty.proto\"\xdb\x05\n" +
 	"\bEndpoint\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x10\n" +
 	"\x03mac\x18\x02 \x01(\tR\x03mac\x12\x0e\n" +
@@ -1193,7 +1257,13 @@ const file_hoptrace_v1_endpoint_proto_rawDesc = "" +
 	"accessType\x12\x12\n" +
 	"\x04ssid\x18\x16 \x01(\tR\x04ssid\x12\x17\n" +
 	"\aap_name\x18\x17 \x01(\tR\x06apName\x12\x12\n" +
-	"\x04rssi\x18\x18 \x01(\x05R\x04rssi\"\xd4\x01\n" +
+	"\x04rssi\x18\x18 \x01(\x05R\x04rssi\x12\x1a\n" +
+	"\brackable\x18\x19 \x01(\bR\brackable\x12\x17\n" +
+	"\arack_id\x18\x1a \x01(\x03R\x06rackId\x12 \n" +
+	"\frack_u_start\x18\x1b \x01(\x05R\n" +
+	"rackUStart\x12\"\n" +
+	"\rrack_u_height\x18\x1c \x01(\x05R\vrackUHeight\x12\x1b\n" +
+	"\track_side\x18\x1d \x01(\tR\brackSide\"\xd4\x01\n" +
 	"\x10EndpointLocation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x1b\n" +
 	"\tdevice_id\x18\x02 \x01(\x03R\bdeviceId\x12\x1f\n" +
@@ -1217,7 +1287,7 @@ const file_hoptrace_v1_endpoint_proto_rawDesc = "" +
 	"\x0eEndpointDetail\x121\n" +
 	"\bendpoint\x18\x01 \x01(\v2\x15.hoptrace.v1.EndpointR\bendpoint\x12;\n" +
 	"\tlocations\x18\x02 \x03(\v2\x1d.hoptrace.v1.EndpointLocationR\tlocations\x122\n" +
-	"\x06events\x18\x03 \x03(\v2\x1a.hoptrace.v1.EndpointEventR\x06events\"\xe1\x01\n" +
+	"\x06events\x18\x03 \x03(\v2\x1a.hoptrace.v1.EndpointEventR\x06events\"\xfd\x01\n" +
 	"\x14ListEndpointsRequest\x12\x18\n" +
 	"\akeyword\x18\x01 \x01(\tR\akeyword\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12\x14\n" +
@@ -1227,7 +1297,8 @@ const file_hoptrace_v1_endpoint_proto_rawDesc = "" +
 	"\x04page\x18\x06 \x01(\x05R\x04page\x12\x1b\n" +
 	"\tpage_size\x18\a \x01(\x05R\bpageSize\x12\x1f\n" +
 	"\vaccess_type\x18\b \x01(\tR\n" +
-	"accessType\"\xa5\x01\n" +
+	"accessType\x12\x1a\n" +
+	"\brackable\x18\t \x01(\tR\brackable\"\xa5\x01\n" +
 	"\x11EndpointImportRow\x12\x10\n" +
 	"\x03mac\x18\x01 \x01(\tR\x03mac\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
@@ -1246,7 +1317,7 @@ const file_hoptrace_v1_endpoint_proto_rawDesc = "" +
 	"\x05items\x18\x01 \x03(\v2\x15.hoptrace.v1.EndpointR\x05items\x12\x14\n" +
 	"\x05total\x18\x02 \x01(\x03R\x05total\"$\n" +
 	"\x12GetEndpointRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\x03R\x02id\"\xa7\x01\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\"\xf2\x01\n" +
 	"\x15UpdateEndpointRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
@@ -1254,7 +1325,9 @@ const file_hoptrace_v1_endpoint_proto_rawDesc = "" +
 	"\x04tags\x18\x04 \x03(\tR\x04tags\x12\x14\n" +
 	"\x05trust\x18\x05 \x01(\tR\x05trust\x12\x12\n" +
 	"\x04type\x18\x06 \x01(\tR\x04type\x12\x16\n" +
-	"\x06remark\x18\a \x01(\tR\x06remark\"'\n" +
+	"\x06remark\x18\a \x01(\tR\x06remark\x12\x1a\n" +
+	"\brackable\x18\b \x01(\bR\brackable\x12-\n" +
+	"\x12rackable_specified\x18\t \x01(\bR\x11rackableSpecified\"'\n" +
 	"\x15DeleteEndpointRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\"y\n" +
 	"\x11ListEventsRequest\x12\x1f\n" +

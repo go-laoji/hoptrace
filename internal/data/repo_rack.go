@@ -105,6 +105,12 @@ func (r *rackRepo) fillStats(ctx context.Context, racks []*biz.Rack) {
 		Where("rack_id IN ?", rackIDs).
 		Find(&devs).Error
 
+	var eps []EndpointPO
+	_ = r.data.db.WithContext(ctx).
+		Select("id, rack_id, rack_u_height, status").
+		Where("rack_id IN ?", rackIDs).
+		Find(&eps).Error
+
 	devCount := map[uint]int{}
 	onlineCount := map[uint]int{}
 	usedU := map[uint]int{}
@@ -118,6 +124,17 @@ func (r *rackRepo) fillStats(ctx context.Context, racks []*biz.Rack) {
 			h = 1
 		}
 		usedU[d.RackID] += h
+	}
+	for _, e := range eps {
+		devCount[e.RackID]++
+		if e.Status == biz.EndpointOnline {
+			onlineCount[e.RackID]++
+		}
+		h := e.RackUHeight
+		if h <= 0 {
+			h = 1
+		}
+		usedU[e.RackID] += h
 	}
 
 	for _, rk := range racks {
@@ -274,6 +291,49 @@ func (r *rackRepo) UnmountDevice(ctx context.Context, rackID, deviceID uint) err
 		}).Error
 }
 
+func (r *rackRepo) ListMountedEndpoints(ctx context.Context, rackID uint) ([]*biz.Endpoint, error) {
+	var pos []EndpointPO
+	if err := r.data.db.WithContext(ctx).
+		Where("rack_id = ?", rackID).
+		Order("rack_u_start asc, id asc").
+		Find(&pos).Error; err != nil {
+		return nil, err
+	}
+	out := make([]*biz.Endpoint, 0, len(pos))
+	for i := range pos {
+		out = append(out, endpointToBiz(&pos[i]))
+	}
+	return out, nil
+}
+
+func (r *rackRepo) MountEndpoint(ctx context.Context, rackID, endpointID uint, uStart, uHeight int, side string) (*biz.Endpoint, error) {
+	if err := r.data.db.WithContext(ctx).Model(&EndpointPO{}).Where("id = ?", endpointID).Updates(map[string]any{
+		"rackable":      true,
+		"rack_id":       rackID,
+		"rack_u_start":  uStart,
+		"rack_u_height": uHeight,
+		"rack_side":     side,
+	}).Error; err != nil {
+		return nil, err
+	}
+	var po EndpointPO
+	if err := r.data.db.WithContext(ctx).First(&po, endpointID).Error; err != nil {
+		return nil, err
+	}
+	return endpointToBiz(&po), nil
+}
+
+func (r *rackRepo) UnmountEndpoint(ctx context.Context, rackID, endpointID uint) error {
+	return r.data.db.WithContext(ctx).Model(&EndpointPO{}).
+		Where("id = ? AND rack_id = ?", endpointID, rackID).
+		Updates(map[string]any{
+			"rack_id":       0,
+			"rack_u_start":  0,
+			"rack_u_height": 0,
+			"rack_side":     "",
+		}).Error
+}
+
 func (r *rackRepo) GetScene(ctx context.Context, siteID, rackID uint) (*biz.RackScene, error) {
 	var racks []*biz.Rack
 	if rackID > 0 {
@@ -295,6 +355,7 @@ func (r *rackRepo) GetScene(ctx context.Context, siteID, rackID uint) (*biz.Rack
 		Devices:    make([]*biz.Device, 0),
 		Links:      make([]*biz.RackLink, 0),
 		Interfaces: make([]*biz.Interface, 0),
+		Endpoints:  make([]*biz.Endpoint, 0),
 	}
 	if len(racks) == 0 {
 		return scene, nil
@@ -313,6 +374,14 @@ func (r *rackRepo) GetScene(ctx context.Context, siteID, rackID uint) (*biz.Rack
 		return nil, err
 	}
 
+	var epPOs []EndpointPO
+	if err := r.data.db.WithContext(ctx).
+		Where("rack_id IN ?", rackIDs).
+		Order("rack_id asc, rack_u_start asc, id asc").
+		Find(&epPOs).Error; err != nil {
+		return nil, err
+	}
+
 	devIDs := make([]uint, 0, len(devPOs))
 	devByID := make(map[uint]*biz.Device, len(devPOs))
 	for i := range devPOs {
@@ -322,57 +391,71 @@ func (r *rackRepo) GetScene(ctx context.Context, siteID, rackID uint) (*biz.Rack
 		devByID[d.ID] = d
 	}
 
-	if len(devIDs) == 0 {
-		return scene, nil
+	for i := range epPOs {
+		e := endpointToBiz(&epPOs[i])
+		if d, ok := devByID[e.DeviceID]; ok {
+			e.DeviceName = d.Name
+		}
+		scene.Endpoints = append(scene.Endpoints, e)
 	}
 
-	// 填充接口列表、接口数与终端数
-	var ifPOs []InterfacePO
-	_ = r.data.db.WithContext(ctx).
-		Where("device_id IN ?", devIDs).
-		Order("device_id asc, if_index asc").
-		Find(&ifPOs).Error
-	for i := range ifPOs {
-		it := interfaceToBiz(&ifPOs[i])
-		scene.Interfaces = append(scene.Interfaces, it)
-		if d, ok := devByID[it.DeviceID]; ok {
-			d.InterfaceCount++
+	if len(devIDs) > 0 {
+		// 填充接口列表、接口数与终端数
+		var ifPOs []InterfacePO
+		_ = r.data.db.WithContext(ctx).
+			Where("device_id IN ?", devIDs).
+			Order("device_id asc, if_index asc").
+			Find(&ifPOs).Error
+		for i := range ifPOs {
+			it := interfaceToBiz(&ifPOs[i])
+			scene.Interfaces = append(scene.Interfaces, it)
+			if d, ok := devByID[it.DeviceID]; ok {
+				d.InterfaceCount++
+			}
 		}
-	}
-	type cntRow struct {
-		DeviceID uint
-		Cnt      int
-	}
-	var epRows []cntRow
-	_ = r.data.db.WithContext(ctx).Model(&EndpointPO{}).
-		Select("device_id, count(*) as cnt").Where("device_id IN ?", devIDs).Group("device_id").Scan(&epRows).Error
-	for _, x := range epRows {
-		if d, ok := devByID[x.DeviceID]; ok {
-			d.EndpointCount = x.Cnt
+		type cntRow struct {
+			DeviceID uint
+			Cnt      int
+		}
+		var epRows []cntRow
+		_ = r.data.db.WithContext(ctx).Model(&EndpointPO{}).
+			Select("device_id, count(*) as cnt").Where("device_id IN ?", devIDs).Group("device_id").Scan(&epRows).Error
+		for _, x := range epRows {
+			if d, ok := devByID[x.DeviceID]; ok {
+				d.EndpointCount = x.Cnt
+			}
 		}
 	}
 
-	// 查询所有至少一端位于当前场景设备中的拓扑链路
+	// 查询所有至少一端位于当前场景网络设备中的拓扑链路
 	var linkPOs []LinkPO
-	if err := r.data.db.WithContext(ctx).
-		Where("a_device_id IN ? OR b_device_id IN ?", devIDs, devIDs).
-		Order("id asc").
-		Find(&linkPOs).Error; err != nil {
-		return nil, err
+	if len(devIDs) > 0 {
+		if err := r.data.db.WithContext(ctx).
+			Where("a_device_id IN ? OR b_device_id IN ?", devIDs, devIDs).
+			Order("id asc").
+			Find(&linkPOs).Error; err != nil {
+			return nil, err
+		}
 	}
 
-	// 收集对端不在当前场景中的设备名/机柜信息，便于前端展示跨机柜/外部上联信息
+	// 收集对端不在当前场景中的设备名/机柜信息（含已上架终端所接入的交换机）
 	missingIDs := make([]uint, 0)
 	missingSet := map[uint]bool{}
+	addMissing := func(id uint) {
+		if id == 0 {
+			return
+		}
+		if _, ok := devByID[id]; !ok && !missingSet[id] {
+			missingSet[id] = true
+			missingIDs = append(missingIDs, id)
+		}
+	}
 	for _, lp := range linkPOs {
-		if _, ok := devByID[lp.ADeviceID]; !ok && !missingSet[lp.ADeviceID] {
-			missingSet[lp.ADeviceID] = true
-			missingIDs = append(missingIDs, lp.ADeviceID)
-		}
-		if _, ok := devByID[lp.BDeviceID]; !ok && !missingSet[lp.BDeviceID] {
-			missingSet[lp.BDeviceID] = true
-			missingIDs = append(missingIDs, lp.BDeviceID)
-		}
+		addMissing(lp.ADeviceID)
+		addMissing(lp.BDeviceID)
+	}
+	for _, ep := range scene.Endpoints {
+		addMissing(ep.DeviceID)
 	}
 	peerMeta := map[uint]DevicePO{}
 	if len(missingIDs) > 0 {
@@ -410,6 +493,43 @@ func (r *rackRepo) GetScene(ctx context.Context, siteID, rackID uint) (*biz.Rack
 			Kind:        lp.Kind,
 			Status:      lp.Status,
 			Members:     []string(lp.Members),
+		})
+	}
+
+	// 为已上架终端（服务器等）合成其与接入交换机端口的物理连接
+	for _, ep := range scene.Endpoints {
+		if ep.DeviceID == 0 {
+			continue
+		}
+		swName, swRack := resolveDev(ep.DeviceID)
+		if ep.DeviceName == "" {
+			ep.DeviceName = swName
+		}
+		epName := ep.Name
+		if epName == "" {
+			epName = ep.IP
+		}
+		if epName == "" {
+			epName = ep.MAC
+		}
+		st := biz.LinkUp
+		if ep.Status != biz.EndpointOnline {
+			st = biz.LinkDown
+		}
+		scene.Links = append(scene.Links, &biz.RackLink{
+			ID:          1_000_000 + ep.ID,
+			Key:         "ep-" + ep.MAC,
+			ADeviceID:   ep.DeviceID,
+			ADeviceName: swName,
+			ARackID:     swRack,
+			AIfName:     ep.IfName,
+			BDeviceID:   ep.ID,
+			BDeviceName: epName,
+			BRackID:     ep.RackID,
+			BIfName:     "NIC0",
+			Kind:        "access",
+			Status:      st,
+			BIsEndpoint: true,
 		})
 	}
 	return scene, nil

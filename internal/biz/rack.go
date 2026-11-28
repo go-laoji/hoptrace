@@ -60,6 +60,8 @@ type RackLink struct {
 	Kind        string
 	Status      string
 	Members     []string
+	AIsEndpoint bool
+	BIsEndpoint bool
 }
 
 // RackScene 3D 机柜可视化场景聚合结果。
@@ -68,6 +70,7 @@ type RackScene struct {
 	Devices    []*Device
 	Links      []*RackLink
 	Interfaces []*Interface
+	Endpoints  []*Endpoint
 }
 
 // RackRepo 机柜仓储接口。
@@ -79,8 +82,11 @@ type RackRepo interface {
 	Update(ctx context.Context, r *Rack) (*Rack, error)
 	Delete(ctx context.Context, id uint) error
 	ListMountedDevices(ctx context.Context, rackID uint) ([]*Device, error)
+	ListMountedEndpoints(ctx context.Context, rackID uint) ([]*Endpoint, error)
 	MountDevice(ctx context.Context, rackID, deviceID uint, uStart, uHeight int, side, siteName string) (*Device, error)
 	UnmountDevice(ctx context.Context, rackID, deviceID uint) error
+	MountEndpoint(ctx context.Context, rackID, endpointID uint, uStart, uHeight int, side string) (*Endpoint, error)
+	UnmountEndpoint(ctx context.Context, rackID, endpointID uint) error
 	GetScene(ctx context.Context, siteID, rackID uint) (*RackScene, error)
 }
 
@@ -88,11 +94,12 @@ type RackRepo interface {
 type RackUsecase struct {
 	repo    RackRepo
 	devRepo DeviceRepo
+	epRepo  EndpointRepo
 	siteRep SiteRepo
 }
 
-func NewRackUsecase(repo RackRepo, devRepo DeviceRepo, siteRepo SiteRepo) *RackUsecase {
-	return &RackUsecase{repo: repo, devRepo: devRepo, siteRep: siteRepo}
+func NewRackUsecase(repo RackRepo, devRepo DeviceRepo, epRepo EndpointRepo, siteRepo SiteRepo) *RackUsecase {
+	return &RackUsecase{repo: repo, devRepo: devRepo, epRepo: epRepo, siteRep: siteRepo}
 }
 
 func normalizeRackStatus(s string) string {
@@ -192,7 +199,7 @@ func (uc *RackUsecase) Update(ctx context.Context, r *Rack) (*Rack, error) {
 	if uHeight > 60 {
 		return nil, ErrRackInvalid
 	}
-	// 缩小总 U 数时不能裁剪掉已上架设备
+	// 缩小总 U 数时不能裁剪掉已上架设备或终端
 	if uHeight < cur.UHeight {
 		mounted, err := uc.repo.ListMountedDevices(ctx, cur.ID)
 		if err != nil {
@@ -204,6 +211,19 @@ func (uc *RackUsecase) Update(ctx context.Context, r *Rack) (*Rack, error) {
 				h = 1
 			}
 			if d.RackUStart+h-1 > uHeight {
+				return nil, ErrRackUConflict
+			}
+		}
+		mountedEps, err := uc.repo.ListMountedEndpoints(ctx, cur.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range mountedEps {
+			h := e.RackUHeight
+			if h <= 0 {
+				h = 1
+			}
+			if e.RackUStart+h-1 > uHeight {
 				return nil, ErrRackUConflict
 			}
 		}
@@ -246,6 +266,43 @@ func (uc *RackUsecase) Delete(ctx context.Context, id uint) error {
 	return uc.repo.Delete(ctx, id)
 }
 
+func (uc *RackUsecase) checkUConflict(ctx context.Context, rackID uint, uStart, uHeight int, skipDeviceID, skipEndpointID uint) error {
+	uEnd := uStart + uHeight - 1
+	mountedDevs, err := uc.repo.ListMountedDevices(ctx, rackID)
+	if err != nil {
+		return err
+	}
+	for _, d := range mountedDevs {
+		if skipDeviceID > 0 && d.ID == skipDeviceID {
+			continue
+		}
+		dh := d.RackUHeight
+		if dh <= 0 {
+			dh = 1
+		}
+		if uStart <= d.RackUStart+dh-1 && d.RackUStart <= uEnd {
+			return ErrRackUConflict
+		}
+	}
+	mountedEps, err := uc.repo.ListMountedEndpoints(ctx, rackID)
+	if err != nil {
+		return err
+	}
+	for _, e := range mountedEps {
+		if skipEndpointID > 0 && e.ID == skipEndpointID {
+			continue
+		}
+		eh := e.RackUHeight
+		if eh <= 0 {
+			eh = 1
+		}
+		if uStart <= e.RackUStart+eh-1 && e.RackUStart <= uEnd {
+			return ErrRackUConflict
+		}
+	}
+	return nil
+}
+
 func (uc *RackUsecase) MountDevice(ctx context.Context, rackID, deviceID uint, uStart, uHeight int, side string) (*Device, error) {
 	if rackID == 0 || deviceID == 0 {
 		return nil, ErrRackInvalid
@@ -264,28 +321,9 @@ func (uc *RackUsecase) MountDevice(ctx context.Context, rackID, deviceID uint, u
 		return nil, ErrRackInvalid
 	}
 	normSide := normalizeRackSide(side)
-	uEnd := uStart + uHeight - 1
-
-	mounted, err := uc.repo.ListMountedDevices(ctx, rackID)
-	if err != nil {
+	if err := uc.checkUConflict(ctx, rackID, uStart, uHeight, deviceID, 0); err != nil {
 		return nil, err
 	}
-	for _, d := range mounted {
-		if d.ID == deviceID {
-			continue
-		}
-		dh := d.RackUHeight
-		if dh <= 0 {
-			dh = 1
-		}
-		dStart := d.RackUStart
-		dEnd := dStart + dh - 1
-		// 网络设备通常全深安装，同一 U 区间不可重叠
-		if uStart <= dEnd && dStart <= uEnd {
-			return nil, ErrRackUConflict
-		}
-	}
-
 	return uc.repo.MountDevice(ctx, rackID, deviceID, uStart, uHeight, normSide, rack.SiteName)
 }
 
@@ -297,6 +335,40 @@ func (uc *RackUsecase) UnmountDevice(ctx context.Context, rackID, deviceID uint)
 		return err
 	}
 	return uc.repo.UnmountDevice(ctx, rackID, deviceID)
+}
+
+func (uc *RackUsecase) MountEndpoint(ctx context.Context, rackID, endpointID uint, uStart, uHeight int, side string) (*Endpoint, error) {
+	if rackID == 0 || endpointID == 0 {
+		return nil, ErrRackInvalid
+	}
+	rack, err := uc.repo.Get(ctx, rackID)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := uc.epRepo.Get(ctx, endpointID); err != nil {
+		return nil, err
+	}
+	if uHeight <= 0 {
+		uHeight = 1
+	}
+	if uStart < 1 || uStart+uHeight-1 > rack.UHeight {
+		return nil, ErrRackInvalid
+	}
+	normSide := normalizeRackSide(side)
+	if err := uc.checkUConflict(ctx, rackID, uStart, uHeight, 0, endpointID); err != nil {
+		return nil, err
+	}
+	return uc.repo.MountEndpoint(ctx, rackID, endpointID, uStart, uHeight, normSide)
+}
+
+func (uc *RackUsecase) UnmountEndpoint(ctx context.Context, rackID, endpointID uint) error {
+	if rackID == 0 || endpointID == 0 {
+		return ErrRackInvalid
+	}
+	if _, err := uc.repo.Get(ctx, rackID); err != nil {
+		return err
+	}
+	return uc.repo.UnmountEndpoint(ctx, rackID, endpointID)
 }
 
 func (uc *RackUsecase) GetScene(ctx context.Context, siteID, rackID uint) (*RackScene, error) {

@@ -5,6 +5,7 @@ package hoptrace.v1;
 import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
 import "hoptrace/v1/device.proto";
+import "hoptrace/v1/endpoint.proto";
 
 option go_package = "hoptrace/api/hoptrace/v1;v1";
 
@@ -39,6 +40,15 @@ service RackService {
   }
   rpc UnmountDevice(UnmountDeviceRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {delete: "/api/v1/racks/{rack_id}/devices/{device_id}"};
+  }
+  rpc MountEndpoint(MountEndpointRequest) returns (Endpoint) {
+    option (google.api.http) = {
+      post: "/api/v1/racks/{rack_id}/mount-endpoint"
+      body: "*"
+    };
+  }
+  rpc UnmountEndpoint(UnmountEndpointRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/api/v1/racks/{rack_id}/endpoints/{endpoint_id}"};
   }
   rpc GetRackScene(GetRackSceneRequest) returns (RackScene) {
     option (google.api.http) = {get: "/api/v1/rack-scene"};
@@ -126,6 +136,19 @@ message UnmountDeviceRequest {
   int64 device_id = 2;
 }
 
+message MountEndpointRequest {
+  int64 rack_id = 1;
+  int64 endpoint_id = 2;
+  int32 u_start = 3;
+  int32 u_height = 4;
+  string side = 5; // front / rear
+}
+
+message UnmountEndpointRequest {
+  int64 rack_id = 1;
+  int64 endpoint_id = 2;
+}
+
 message RackLink {
   int64 id = 1;
   string key = 2;
@@ -140,6 +163,8 @@ message RackLink {
   string kind = 11;
   string status = 12; // up / down / stale
   repeated string members = 13;
+  bool a_is_endpoint = 14;
+  bool b_is_endpoint = 15;
 }
 
 message GetRackSceneRequest {
@@ -152,4 +177,5 @@ message RackScene {
   repeated Device devices = 2;
   repeated RackLink links = 3;
   repeated Interface interfaces = 4;
+  repeated Endpoint endpoints = 5;
 }

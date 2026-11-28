@@ -291,6 +291,13 @@ type Endpoint struct {
 	PendingRounds   int
 
 	DeviceName string
+
+	// 机柜上架属性（服务器等机房终端可标记为 Rackable=true 并上架到机柜）
+	Rackable    bool
+	RackID      uint
+	RackUStart  int
+	RackUHeight int
+	RackSide    string
 }
 
 // EndpointLocation 终端位置历史。Until 为空表示当前位置。

@@ -26,6 +26,7 @@ func (s *EndpointService) ListEndpoints(ctx context.Context, req *v1.ListEndpoin
 		Type:       req.GetType(),
 		DeviceID:   uint(req.GetDeviceId()),
 		AccessType: req.GetAccessType(),
+		Rackable:   req.GetRackable(),
 	}, int(req.GetPage()), int(req.GetPageSize()))
 	if err != nil {
 		return nil, err
@@ -70,8 +71,13 @@ func (s *EndpointService) GetEndpoint(ctx context.Context, req *v1.GetEndpointRe
 }
 
 func (s *EndpointService) UpdateEndpoint(ctx context.Context, req *v1.UpdateEndpointRequest) (*v1.Endpoint, error) {
+	var rackable *bool
+	if req.GetRackableSpecified() {
+		v := req.GetRackable()
+		rackable = &v
+	}
 	e, err := s.uc.Update(ctx, uint(req.GetId()), req.GetName(), req.GetOwner(),
-		req.GetTags(), req.GetTrust(), req.GetType(), req.GetRemark())
+		req.GetTags(), req.GetTrust(), req.GetType(), req.GetRemark(), rackable)
 	if err != nil {
 		return nil, err
 	}
@@ -145,8 +151,13 @@ func toProtoEndpoint(e *biz.Endpoint) *v1.Endpoint {
 		Remark:     e.Remark,
 		AccessType: at,
 		Ssid:       e.SSID,
-		ApName:     e.APName,
-		Rssi:       int32(e.RSSI),
+		ApName:      e.APName,
+		Rssi:        int32(e.RSSI),
+		Rackable:    e.Rackable || e.Type == biz.TypeServer,
+		RackId:      int64(e.RackID),
+		RackUStart:  int32(e.RackUStart),
+		RackUHeight: int32(e.RackUHeight),
+		RackSide:    e.RackSide,
 	}
 }
 
