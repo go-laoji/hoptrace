@@ -37,6 +37,8 @@ Thumbs.db
 *.walk
 /bin/
 *.pb.go
+*.tar.gz
+*.tgz
 
 # Develop tools
 .vscode/
