@@ -1,19 +1,34 @@
 import * as THREE from 'three';
-import { buildDeviceBoardViews } from '@/components/DevicePortPanel/boardUtils';
-import type { Device, DeviceInterface, Rack, RackLink, RackScene } from '@/services/hoptrace';
+import {
+  buildDeviceBoardViews,
+  isOpticalPrefix,
+  normalizePrefix,
+  parseInterfaceName,
+} from '@/components/DevicePortPanel/boardUtils';
+import type { Device, DeviceInterface, Endpoint, Rack, RackLink, RackScene } from '@/services/hoptrace';
 
 // 标准 EIA-310 1U 高度（米）
 export const U_HEIGHT = 0.0445;
 export const RACK_BASE_HEIGHT = 0.06;
 export const RACK_TOP_HEIGHT = 0.07;
-export const RACK_COL_GAP = 0.85;
-export const RACK_ROW_GAP = 2.0;
+export const RACK_COL_GAP = 0.92;
+export const RACK_ROW_GAP = 2.1;
+
+export interface CableMediaInfo {
+  media: 'fiber-40g' | 'fiber-10g' | 'copper-uplink' | 'copper-access';
+  label: string;
+  color: string;
+  radius: number;
+  isFiber: boolean;
+}
 
 export interface PickMeta {
-  kind: 'rack' | 'device' | 'link' | 'slot';
+  kind: 'rack' | 'device' | 'endpoint' | 'link' | 'slot';
   rack?: Rack;
   device?: Device;
+  endpoint?: Endpoint;
   link?: RackLink;
+  mediaInfo?: CableMediaInfo;
   uStart?: number;
   maxAvailableU?: number;
 }
@@ -23,6 +38,7 @@ export interface BuiltSceneResult {
   pickables: THREE.Object3D[];
   rackCenters: Map<string, THREE.Vector3>;
   deviceCenters: Map<string, THREE.Vector3>;
+  endpointCenters: Map<string, THREE.Vector3>;
   boundsCenter: THREE.Vector3;
   boundsRadius: number;
   pulsingMaterials: THREE.MeshStandardMaterial[];
@@ -49,11 +65,102 @@ const RACK_STATUS_COLOR: Record<string, string> = {
   offline: '#ef4444',
 };
 
-const LINK_STATUS_COLOR: Record<string, string> = {
-  up: '#38bdf8',
-  down: '#ef4444',
-  stale: '#f59e0b',
-};
+/** 规范化接口名用于精确端口坐标匹配 (如 GE0/0/1 -> gigabitethernet:0/0/1) */
+function canonicalPortKey(ifName?: string): string {
+  const raw = (ifName || '').trim();
+  if (!raw) return '';
+  const parsed = parseInterfaceName(raw);
+  if (parsed) {
+    return `${parsed.canonicalPrefix.toLowerCase()}:${parsed.slot}/${parsed.subslot}/${parsed.port}`;
+  }
+  return raw.toLowerCase();
+}
+
+/** 识别链路的物理线缆介质（光纤 vs 电口网线） */
+export function classifyCableMedia(link: RackLink): CableMediaInfo {
+  const names = `${link.aIfName || ''} ${link.bIfName || ''}`.toLowerCase();
+  if (/(40ge|100ge|forty|hundred|qsfp)/i.test(names)) {
+    return {
+      media: 'fiber-40g',
+      label: '单模光纤 (40G/100G QSFP)',
+      color: '#eab308',
+      radius: 0.0056,
+      isFiber: true,
+    };
+  }
+  if (isOpticalPrefix(link.aIfName || '') || isOpticalPrefix(link.bIfName || '')) {
+    return {
+      media: 'fiber-10g',
+      label: '多模光纤 (10G/25G SFP+)',
+      color: '#06b6d4',
+      radius: 0.0052,
+      isFiber: true,
+    };
+  }
+  if (link.aIsEndpoint || link.bIsEndpoint || link.kind === 'access') {
+    return {
+      media: 'copper-access',
+      label: '电口网线 (服务器接入 Cat6)',
+      color: '#16a34a',
+      radius: 0.0068,
+      isFiber: false,
+    };
+  }
+  return {
+    media: 'copper-uplink',
+    label: '电口网线 (GE/RJ45 Cat6)',
+    color: '#2563eb',
+    radius: 0.0068,
+    isFiber: false,
+  };
+}
+
+/** 将正交折线路径转换为带平滑圆角的 3D CurvePath（整齐的结构化布线效果） */
+function buildRoundedOrthogonalPath(waypoints: THREE.Vector3[], cornerRadius = 0.025): THREE.CurvePath<THREE.Vector3> {
+  // 去除连续重复点
+  const pts: THREE.Vector3[] = [];
+  for (const p of waypoints) {
+    if (pts.length === 0 || pts[pts.length - 1].distanceTo(p) > 0.002) {
+      pts.push(p.clone());
+    }
+  }
+  const path = new THREE.CurvePath<THREE.Vector3>();
+  if (pts.length < 2) return path;
+  if (pts.length === 2) {
+    path.add(new THREE.LineCurve3(pts[0], pts[1]));
+    return path;
+  }
+
+  let cursor = pts[0].clone();
+  for (let i = 1; i < pts.length - 1; i++) {
+    const prev = pts[i - 1];
+    const curr = pts[i];
+    const next = pts[i + 1];
+    const d1 = prev.distanceTo(curr);
+    const d2 = curr.distanceTo(next);
+    const r = Math.min(cornerRadius, d1 * 0.42, d2 * 0.42);
+    if (r < 0.003) {
+      path.add(new THREE.LineCurve3(cursor, curr));
+      cursor = curr.clone();
+      continue;
+    }
+    const dirIn = new THREE.Vector3().subVectors(curr, prev).normalize();
+    const dirOut = new THREE.Vector3().subVectors(next, curr).normalize();
+    const pBefore = curr.clone().addScaledVector(dirIn, -r);
+    const pAfter = curr.clone().addScaledVector(dirOut, r);
+
+    if (cursor.distanceTo(pBefore) > 0.001) {
+      path.add(new THREE.LineCurve3(cursor, pBefore));
+    }
+    path.add(new THREE.QuadraticBezierCurve3(pBefore, curr, pAfter));
+    cursor = pAfter;
+  }
+  const last = pts[pts.length - 1];
+  if (cursor.distanceTo(last) > 0.001) {
+    path.add(new THREE.LineCurve3(cursor, last));
+  }
+  return path;
+}
 
 function createURulerTexture(uHeight: number): THREE.CanvasTexture {
   const width = 64;
@@ -74,7 +181,6 @@ function createURulerTexture(uHeight: number): THREE.CanvasTexture {
   ctx.textBaseline = 'middle';
 
   for (let u = 1; u <= uHeight; u++) {
-    // 1U 在最底部，对应 canvas 底部
     const yBottom = height - (u - 1) * pxPerU;
     const yTop = height - u * pxPerU;
     const yMid = (yBottom + yTop) / 2;
@@ -127,7 +233,6 @@ function createRackHeaderTexture(rack: Rack): THREE.CanvasTexture {
   const usageText = `${rack.usedU}/${rack.uHeight}U  ·  ${rack.onlineDeviceCount}/${rack.deviceCount} 在线`;
   ctx.fillText(usageText, 26, 60);
 
-  // U位使用率进度条
   const ratio = rack.uHeight > 0 ? Math.min(1, rack.usedU / rack.uHeight) : 0;
   ctx.fillStyle = '#e2e8f0';
   ctx.fillRect(26, 92, 460, 10);
@@ -140,12 +245,18 @@ function createRackHeaderTexture(rack: Rack): THREE.CanvasTexture {
   return tex;
 }
 
+interface FaceplateBuildResult {
+  texture: THREE.CanvasTexture;
+  portUVs: Map<string, { u: number; v: number }>;
+}
+
 function createDeviceFaceplateTexture(
   device: Device,
   uHeight: number,
   deviceInterfaces: DeviceInterface[] = [],
-): THREE.CanvasTexture {
+): FaceplateBuildResult {
   const boards = buildDeviceBoardViews(device, deviceInterfaces);
+  const portUVs = new Map<string, { u: number; v: number }>();
   const width = 768;
   const height = Math.max(88, Math.min(480, Math.max(uHeight, boards.length) * 80));
   const canvas = document.createElement('canvas');
@@ -153,7 +264,6 @@ function createDeviceFaceplateTexture(
   canvas.height = height;
   const ctx = canvas.getContext('2d')!;
 
-  // 金属机身底色（浅色背景下的高对比度深灰拉丝金属）
   const grad = ctx.createLinearGradient(0, 0, 0, height);
   grad.addColorStop(0, '#475569');
   grad.addColorStop(0.5, '#334155');
@@ -161,17 +271,14 @@ function createDeviceFaceplateTexture(
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, width, height);
 
-  // 机身微亮边框，让相邻设备边界清晰可辨
   ctx.strokeStyle = '#94a3b8';
   ctx.lineWidth = 2;
   ctx.strokeRect(1, 1, width - 2, height - 2);
 
-  // 顶部家族色条
   const accent = FAMILY_ACCENT[device.family] || FAMILY_ACCENT.unknown;
   ctx.fillStyle = accent;
   ctx.fillRect(0, 0, width, 7);
 
-  // 左右挂耳螺丝孔
   ctx.fillStyle = '#94a3b8';
   for (const x of [12, width - 12]) {
     ctx.beginPath();
@@ -180,7 +287,6 @@ function createDeviceFaceplateTexture(
     ctx.fill();
   }
 
-  // 左侧状态指示灯与设备标识区
   const stColor = STATUS_COLOR[device.status] || STATUS_COLOR.unknown;
   ctx.fillStyle = stColor;
   ctx.beginPath();
@@ -197,7 +303,13 @@ function createDeviceFaceplateTexture(
   const sub = [device.mgmtIp, device.model].filter(Boolean).join(' · ');
   ctx.fillText(sub.slice(0, 22), 50, 56);
 
-  // 右侧端口面板区（优先按真实/配置的背板板卡逐块绘制）
+  const registerPortUV = (name: string, cx: number, cy: number) => {
+    const uv = { u: cx / width, v: 1 - cy / height };
+    const canon = canonicalPortKey(name);
+    if (canon) portUVs.set(canon, uv);
+    portUVs.set(name.trim().toLowerCase(), uv);
+  };
+
   const portStartX = 276;
   const portAreaW = width - portStartX - 24;
 
@@ -212,14 +324,12 @@ function createDeviceFaceplateTexture(
 
     boards.forEach((b, bIdx) => {
       const by = padTop + bIdx * (boardH + boardGap);
-      // 单块业务板槽框
       ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
       ctx.fillRect(portStartX, by, portAreaW, boardH);
       ctx.strokeStyle = '#64748b';
       ctx.lineWidth = 1;
       ctx.strokeRect(portStartX, by, portAreaW, boardH);
 
-      // 槽位编号标签
       ctx.fillStyle = '#38bdf8';
       ctx.font = 'bold 12px ui-monospace, SFMono-Regular, Menlo, monospace';
       ctx.textBaseline = 'middle';
@@ -228,10 +338,9 @@ function createDeviceFaceplateTexture(
       const innerX = portStartX + 46;
       const innerW = portAreaW - 52;
       const hasUplink = b.uplinkPorts.length > 0;
-      const uplinkW = hasUplink ? Math.min(110, b.uplinkPorts.length * 22 + 10) : 0;
+      const uplinkW = hasUplink ? Math.min(116, b.uplinkPorts.length * 22 + 10) : 0;
       const primaryW = innerW - uplinkW - (hasUplink ? 8 : 0);
 
-      // 主端口（超过 12 口双排交错）
       const pCount = b.primaryPorts.length;
       if (pCount > 0) {
         const rows = pCount >= 12 ? 2 : 1;
@@ -248,17 +357,23 @@ function createDeviceFaceplateTexture(
           const py = sy + r * (ph + 3);
           ctx.fillStyle = '#020617';
           ctx.fillRect(px, py, pw, ph);
-          ctx.strokeStyle = p.isOptical ? '#38bdf8' : '#64748b';
+          ctx.strokeStyle = p.isOptical ? '#06b6d4' : '#64748b';
           ctx.lineWidth = 1;
           ctx.strokeRect(px, py, pw, ph);
           if (p.iface?.operStatus === 'up') {
             ctx.fillStyle = p.iface.kind === 'uplink' || p.iface.kind === 'lag' ? '#38bdf8' : '#22c55e';
             ctx.fillRect(px + 1, py + 1, Math.max(3, pw - 4), 3);
           }
+          registerPortUV(p.name, px + pw / 2, py + ph / 2);
+          // 同时注册标准化名称（防配置前缀与采集简称不一致）
+          registerPortUV(
+            `${normalizePrefix(b.primaryPrefix)}${b.slot}/${b.subslot}/${p.portNumber}`,
+            px + pw / 2,
+            py + ph / 2,
+          );
         });
       }
 
-      // 上联光口区
       if (hasUplink) {
         const ux = innerX + primaryW + 8;
         const uCount = b.uplinkPorts.length;
@@ -271,18 +386,25 @@ function createDeviceFaceplateTexture(
           const px = ux + idx * (pw + gap);
           ctx.fillStyle = '#0c4a6e';
           ctx.fillRect(px, sy, pw, ph);
-          ctx.strokeStyle = '#38bdf8';
+          ctx.strokeStyle = '#06b6d4';
           ctx.lineWidth = 1;
           ctx.strokeRect(px, sy, pw, ph);
           if (p.iface?.operStatus === 'up') {
             ctx.fillStyle = '#38bdf8';
             ctx.fillRect(px + 2, sy + 2, Math.max(3, pw - 4), 3);
           }
+          registerPortUV(p.name, px + pw / 2, sy + ph / 2);
+          if (b.uplinkPrefix) {
+            registerPortUV(
+              `${normalizePrefix(b.uplinkPrefix)}${b.slot}/${b.subslot}/${p.portNumber}`,
+              px + pw / 2,
+              sy + ph / 2,
+            );
+          }
         });
       }
     });
   } else {
-    // 兜底：无背板且无 x/x/x 接口时的通用端口阵列
     const portCount = Math.min(24, Math.max(8, device.interfaceCount || (device.family === 'switch' ? 24 : 8)));
     const rows = portCount > 12 ? 2 : 1;
     const cols = Math.ceil(portCount / rows);
@@ -300,13 +422,16 @@ function createDeviceFaceplateTexture(
 
         ctx.fillStyle = '#020617';
         ctx.fillRect(px, py, pw, ph);
-        ctx.strokeStyle = c >= cols - 4 && device.family === 'switch' ? '#38bdf8' : '#64748b';
+        ctx.strokeStyle = c >= cols - 4 && device.family === 'switch' ? '#06b6d4' : '#64748b';
         ctx.lineWidth = 1;
         ctx.strokeRect(px, py, pw, ph);
 
         if (device.status === 'online' && idx % 3 !== 2) {
           ctx.fillStyle = idx % 5 === 0 ? '#38bdf8' : '#22c55e';
           ctx.fillRect(px + 2, py + 2, 4, 3);
+        }
+        if (deviceInterfaces[idx]) {
+          registerPortUV(deviceInterfaces[idx].name, px + pw / 2, py + ph / 2);
         }
       }
     }
@@ -315,7 +440,106 @@ function createDeviceFaceplateTexture(
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
-  return tex;
+  return { texture: tex, portUVs };
+}
+
+/** 绘制机房服务器 / 可上架终端的 3D 前面板贴图（硬盘托架 + 状态灯 + NIC 网口） */
+function createServerFaceplateTexture(ep: Endpoint, uHeight: number): FaceplateBuildResult {
+  const portUVs = new Map<string, { u: number; v: number }>();
+  const width = 768;
+  const height = Math.max(88, Math.min(320, uHeight * 80));
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d')!;
+
+  const grad = ctx.createLinearGradient(0, 0, 0, height);
+  grad.addColorStop(0, '#3f3f46');
+  grad.addColorStop(0.5, '#27272a');
+  grad.addColorStop(1, '#18181b');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, width, height);
+
+  ctx.strokeStyle = '#a1a1aa';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(1, 1, width - 2, height - 2);
+
+  // 顶部紫色服务器标识条
+  ctx.fillStyle = '#9333ea';
+  ctx.fillRect(0, 0, width, 7);
+
+  // 左侧电源/状态 LED 与名称
+  const stColor = ep.status === 'online' ? '#22c55e' : '#ef4444';
+  ctx.fillStyle = stColor;
+  ctx.beginPath();
+  ctx.arc(32, 30, 6, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#fafafa';
+  ctx.font = 'bold 20px -apple-system, BlinkMacSystemFont, sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.fillText((ep.name || ep.ip || ep.mac).slice(0, 18), 48, 30);
+
+  ctx.fillStyle = '#d4d4d8';
+  ctx.font = '14px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillText([ep.ip, ep.vendor].filter(Boolean).join(' · ').slice(0, 24), 48, 56);
+
+  // 中部硬盘托架阵列
+  const bayStartX = 290;
+  const bayCount = uHeight >= 2 ? 8 : 4;
+  const bayCols = 4;
+  const bayRows = Math.ceil(bayCount / bayCols);
+  const bw = 72;
+  const bh = Math.min(26, Math.floor((height - 26) / bayRows));
+  const startY = (height - (bayRows * bh + (bayRows - 1) * 6)) / 2;
+  for (let r = 0; r < bayRows; r++) {
+    for (let c = 0; c < bayCols; c++) {
+      const bx = bayStartX + c * (bw + 8);
+      const by = startY + r * (bh + 6);
+      ctx.fillStyle = '#09090b';
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.strokeStyle = '#52525b';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx, by, bw, bh);
+      ctx.fillStyle = ep.status === 'online' ? '#22c55e' : '#52525b';
+      ctx.fillRect(bx + 4, by + 4, 4, bh - 8);
+    }
+  }
+
+  // 右侧 NIC0 / NIC1 网口
+  const nicX = width - 92;
+  const nicY = height / 2 - 12;
+  for (let i = 0; i < 2; i++) {
+    const px = nicX + i * 32;
+    ctx.fillStyle = '#020617';
+    ctx.fillRect(px, nicY, 24, 24);
+    ctx.strokeStyle = i === 0 ? '#22c55e' : '#64748b';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(px, nicY, 24, 24);
+    if (i === 0 && ep.status === 'online') {
+      ctx.fillStyle = '#22c55e';
+      ctx.fillRect(px + 3, nicY + 3, 6, 4);
+    }
+    const uv = { u: (px + 12) / width, v: 1 - (nicY + 12) / height };
+    portUVs.set(`nic${i}`, uv);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return { texture: tex, portUVs };
+}
+
+interface RackLayoutMeta {
+  rack: Rack;
+  rx: number;
+  rz: number;
+  rackW: number;
+  rackD: number;
+  totalH: number;
+  leftDuctX: number;
+  rightDuctX: number;
+  frontZ: number;
 }
 
 export function buildRackSceneGraph(
@@ -323,6 +547,7 @@ export function buildRackSceneGraph(
   opts: {
     selectedRackId?: string | null;
     selectedDeviceId?: string | null;
+    selectedEndpointId?: string | null;
     selectedLinkId?: string | null;
     showLinks?: boolean;
     showLabels?: boolean;
@@ -332,7 +557,11 @@ export function buildRackSceneGraph(
   const pickables: THREE.Object3D[] = [];
   const rackCenters = new Map<string, THREE.Vector3>();
   const deviceCenters = new Map<string, THREE.Vector3>();
-  const devicePortAnchors = new Map<string, { front: THREE.Vector3; rackTop: THREE.Vector3; sideX: number }>();
+  const endpointCenters = new Map<string, THREE.Vector3>();
+  const rackMetaById = new Map<string, RackLayoutMeta>();
+
+  // 精确端口 3D 坐标索引: key = "dev:<id>:<canonPort>" | "dev:<id>:__default__" | "ep:<id>:nic0"
+  const portWorldAnchors = new Map<string, { pos: THREE.Vector3; rackId: string; isRear: boolean }>();
   const pulsingMaterials: THREE.MeshStandardMaterial[] = [];
 
   const geometries: THREE.BufferGeometry[] = [];
@@ -354,6 +583,7 @@ export function buildRackSceneGraph(
 
   const racks = sceneData.racks || [];
   const devices = sceneData.devices || [];
+  const endpoints = sceneData.endpoints || [];
   const links = sceneData.links || [];
   const allInterfaces = sceneData.interfaces || [];
 
@@ -364,7 +594,6 @@ export function buildRackSceneGraph(
     interfacesByDevice.set(it.deviceId, list);
   }
 
-  // 按机柜分组设备
   const devicesByRack = new Map<string, Device[]>();
   for (const d of devices) {
     if (!d.rackId || d.rackId === '0') continue;
@@ -373,8 +602,16 @@ export function buildRackSceneGraph(
     devicesByRack.set(d.rackId, list);
   }
 
-  // 计算每个机柜在 3D 空间中的坐标 (按 row/col 排布并居中)
-  const sortedRacks = [...racks].sort((a, b) => (a.row - b.row) || (a.col - b.col) || Number(a.id) - Number(b.id));
+  const endpointsByRack = new Map<string, Endpoint[]>();
+  for (const e of endpoints) {
+    if (!e.rackId || e.rackId === '0') continue;
+    const list = endpointsByRack.get(e.rackId) || [];
+    list.push(e);
+    endpointsByRack.set(e.rackId, list);
+  }
+
+  // 按 row/col 排布机柜并居中
+  const sortedRacks = [...racks].sort((a, b) => a.row - b.row || a.col - b.col || Number(a.id) - Number(b.id));
   const rawPositions = sortedRacks.map((rack, idx) => {
     const col = rack.col > 0 ? rack.col - 1 : idx;
     const row = rack.row > 0 ? rack.row - 1 : 0;
@@ -396,7 +633,7 @@ export function buildRackSceneGraph(
 
   let maxRackHeight = 2.0;
 
-  // 共享基础材质（浅色明亮风格：银灰立柱 + 浅透玻璃侧板）
+  // 浅色明亮风格共享材质
   const postMat = trackMat(new THREE.MeshStandardMaterial({ color: '#475569', metalness: 0.45, roughness: 0.4 }));
   const plateMat = trackMat(new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.4, roughness: 0.45 }));
   const glassSideMat = trackMat(
@@ -405,13 +642,14 @@ export function buildRackSceneGraph(
       metalness: 0.1,
       roughness: 0.35,
       transparent: true,
-      opacity: 0.22,
+      opacity: 0.2,
       depthWrite: false,
     }),
   );
   const chassisSideMat = trackMat(new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.35, roughness: 0.5 }));
+  const serverSideMat = trackMat(new THREE.MeshStandardMaterial({ color: '#27272a', metalness: 0.4, roughness: 0.45 }));
 
-  // 渲染每个机柜及其内部设备
+  // 渲染机柜、网络设备与上架服务器
   for (const pos of rawPositions) {
     const { rack } = pos;
     const rx = pos.x - offsetX;
@@ -423,6 +661,18 @@ export function buildRackSceneGraph(
     const totalH = RACK_BASE_HEIGHT + innerH + RACK_TOP_HEIGHT;
     maxRackHeight = Math.max(maxRackHeight, totalH);
 
+    rackMetaById.set(rack.id, {
+      rack,
+      rx,
+      rz,
+      rackW,
+      rackD,
+      totalH,
+      leftDuctX: rx - rackW / 2 - 0.035,
+      rightDuctX: rx + rackW / 2 + 0.035,
+      frontZ: rz + rackD / 2,
+    });
+
     const rackGroup = new THREE.Group();
     rackGroup.position.set(rx, 0, rz);
     root.add(rackGroup);
@@ -430,7 +680,6 @@ export function buildRackSceneGraph(
     const isRackSelected = opts.selectedRackId === rack.id;
     rackCenters.set(rack.id, new THREE.Vector3(rx, totalH / 2, rz));
 
-    // 底部底座
     const baseMesh = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(rackW, RACK_BASE_HEIGHT, rackD)), plateMat);
     baseMesh.position.set(0, RACK_BASE_HEIGHT / 2, 0);
     baseMesh.castShadow = true;
@@ -439,7 +688,6 @@ export function buildRackSceneGraph(
     rackGroup.add(baseMesh);
     pickables.push(baseMesh);
 
-    // 顶部顶盖
     const topMesh = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(rackW, RACK_TOP_HEIGHT, rackD)), plateMat);
     topMesh.position.set(0, RACK_BASE_HEIGHT + innerH + RACK_TOP_HEIGHT / 2, 0);
     topMesh.castShadow = true;
@@ -447,7 +695,6 @@ export function buildRackSceneGraph(
     rackGroup.add(topMesh);
     pickables.push(topMesh);
 
-    // 顶部状态灯条
     const statusHex = RACK_STATUS_COLOR[rack.status] || '#22c55e';
     const ledMat = trackMat(
       new THREE.MeshStandardMaterial({
@@ -464,7 +711,6 @@ export function buildRackSceneGraph(
     ledBar.position.set(0, totalH - 0.015, rackD / 2 + 0.005);
     rackGroup.add(ledBar);
 
-    // 机柜顶部铭牌
     if (opts.showLabels !== false) {
       const headerTex = trackTex(createRackHeaderTexture(rack));
       const headerMat = trackMat(new THREE.MeshBasicMaterial({ map: headerTex }));
@@ -475,7 +721,6 @@ export function buildRackSceneGraph(
       pickables.push(headerPlane);
     }
 
-    // 四根立柱
     const postSize = 0.032;
     const postGeo = trackGeo(new THREE.BoxGeometry(postSize, innerH, postSize));
     const postCoords: [number, number][] = [
@@ -493,7 +738,6 @@ export function buildRackSceneGraph(
       pickables.push(post);
     }
 
-    // 左右半透明侧板与背板（方便透视查看内部设备）
     const sideGeo = trackGeo(new THREE.BoxGeometry(0.008, innerH, rackD - postSize * 2));
     for (const sx of [-rackW / 2 + 0.004, rackW / 2 - 0.004]) {
       const side = new THREE.Mesh(sideGeo, glassSideMat);
@@ -507,41 +751,46 @@ export function buildRackSceneGraph(
     backMesh.position.set(0, RACK_BASE_HEIGHT + innerH / 2, -rackD / 2 + 0.004);
     rackGroup.add(backMesh);
 
-    // 左侧 U 位标尺贴图
     const rulerTex = trackTex(createURulerTexture(uTotal));
     const rulerMat = trackMat(new THREE.MeshBasicMaterial({ map: rulerTex }));
     const rulerPlane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.036, innerH)), rulerMat);
     rulerPlane.position.set(-rackW / 2 + 0.022, RACK_BASE_HEIGHT + innerH / 2, rackD / 2 + 0.002);
     rackGroup.add(rulerPlane);
 
-    // 机柜选中边框高亮
     if (isRackSelected) {
-      const edgeGeo = trackGeo(new THREE.EdgesGeometry(trackGeo(new THREE.BoxGeometry(rackW + 0.03, totalH + 0.03, rackD + 0.03))));
-      const edgeMat = trackMat(new THREE.LineBasicMaterial({ color: '#38bdf8' }));
+      const edgeGeo = trackGeo(
+        new THREE.EdgesGeometry(trackGeo(new THREE.BoxGeometry(rackW + 0.03, totalH + 0.03, rackD + 0.03))),
+      );
+      const edgeMat = trackMat(new THREE.LineBasicMaterial({ color: '#0284c7' }));
       const wire = new THREE.LineSegments(edgeGeo, edgeMat);
       wire.position.set(0, totalH / 2, 0);
       rackGroup.add(wire);
     }
 
-    // 渲染机柜内的已上架设备
-    const mounted = devicesByRack.get(rack.id) || [];
     const equipW = Math.min(0.482, rackW - 0.085);
     const equipD = Math.min(0.72, rackD - 0.14);
+    const occupiedU = new Set<number>();
 
-    for (const dev of mounted) {
+    // 1. 渲染机柜内的网络设备
+    const mountedDevs = devicesByRack.get(rack.id) || [];
+    for (const dev of mountedDevs) {
       const uStart = Math.max(1, dev.rackUStart || 1);
       const uSpan = Math.max(1, dev.rackUHeight || 1);
+      for (let u = uStart; u < uStart + uSpan; u++) occupiedU.add(u);
+
       const devH = uSpan * U_HEIGHT - 0.004;
       const devY = RACK_BASE_HEIGHT + (uStart - 1 + uSpan / 2) * U_HEIGHT;
       const isRear = dev.rackSide === 'rear';
       const devZ = isRear ? -(rackD / 2 - equipD / 2 - 0.03) : rackD / 2 - equipD / 2 - 0.03;
 
-      const faceTex = trackTex(
-        createDeviceFaceplateTexture(dev, uSpan, interfacesByDevice.get(dev.id) || []),
+      const { texture: faceTex, portUVs } = createDeviceFaceplateTexture(
+        dev,
+        uSpan,
+        interfacesByDevice.get(dev.id) || [],
       );
+      trackTex(faceTex);
       const faceMat = trackMat(new THREE.MeshStandardMaterial({ map: faceTex, metalness: 0.35, roughness: 0.45 }));
 
-      // BoxGeometry 6 个面材质顺序: +x, -x, +y, -y, +z (front), -z (back)
       const boxMats = isRear
         ? [chassisSideMat, chassisSideMat, chassisSideMat, chassisSideMat, chassisSideMat, faceMat]
         : [chassisSideMat, chassisSideMat, chassisSideMat, chassisSideMat, faceMat, chassisSideMat];
@@ -555,18 +804,25 @@ export function buildRackSceneGraph(
       rackGroup.add(devMesh);
       pickables.push(devMesh);
 
-      const worldCenter = new THREE.Vector3(rx + 0.01, devY, rz + devZ);
-      deviceCenters.set(dev.id, worldCenter);
+      deviceCenters.set(dev.id, new THREE.Vector3(rx + 0.01, devY, rz + devZ));
 
-      // 记录线缆端口锚点（面板偏右的端口区）
-      const frontZ = isRear ? rz - rackD / 2 - 0.01 : rz + rackD / 2 + 0.01;
-      devicePortAnchors.set(dev.id, {
-        front: new THREE.Vector3(rx + equipW * 0.25, devY, frontZ),
-        rackTop: new THREE.Vector3(rx, totalH + 0.16, rz),
-        sideX: rx + rackW / 2 + 0.04,
+      // 记录精确到每个端口的 3D 世界坐标
+      const faceZ = isRear ? rz + devZ - equipD / 2 - 0.003 : rz + devZ + equipD / 2 + 0.003;
+      for (const [pKey, uv] of portUVs.entries()) {
+        const localX = isRear ? (0.5 - uv.u) * equipW : (uv.u - 0.5) * equipW;
+        const localY = (uv.v - 0.5) * devH;
+        portWorldAnchors.set(`dev:${dev.id}:${pKey}`, {
+          pos: new THREE.Vector3(rx + 0.01 + localX, devY + localY, faceZ),
+          rackId: rack.id,
+          isRear,
+        });
+      }
+      portWorldAnchors.set(`dev:${dev.id}:__default__`, {
+        pos: new THREE.Vector3(rx + 0.01 + equipW * 0.25, devY, faceZ),
+        rackId: rack.id,
+        isRear,
       });
 
-      // 设备选中发光外框
       if (opts.selectedDeviceId === dev.id) {
         const selEdge = trackGeo(
           new THREE.EdgesGeometry(trackGeo(new THREE.BoxGeometry(equipW + 0.014, devH + 0.012, equipD + 0.014))),
@@ -578,15 +834,65 @@ export function buildRackSceneGraph(
       }
     }
 
-    // 渲染空闲 U 位可点击槽位（支持直接点击空槽位完成设备上架）
-    const occupiedU = new Set<number>();
-    for (const dev of mounted) {
-      const start = Math.max(1, dev.rackUStart || 1);
-      const span = Math.max(1, dev.rackUHeight || 1);
-      for (let u = start; u < start + span; u++) {
-        occupiedU.add(u);
+    // 2. 渲染机柜内的已上架服务器 / 终端
+    const mountedEps = endpointsByRack.get(rack.id) || [];
+    for (const ep of mountedEps) {
+      const uStart = Math.max(1, ep.rackUStart || 1);
+      const uSpan = Math.max(1, ep.rackUHeight || 1);
+      for (let u = uStart; u < uStart + uSpan; u++) occupiedU.add(u);
+
+      const epH = uSpan * U_HEIGHT - 0.004;
+      const epY = RACK_BASE_HEIGHT + (uStart - 1 + uSpan / 2) * U_HEIGHT;
+      const isRear = ep.rackSide === 'rear';
+      const epZ = isRear ? -(rackD / 2 - equipD / 2 - 0.03) : rackD / 2 - equipD / 2 - 0.03;
+
+      const { texture: srvTex, portUVs } = createServerFaceplateTexture(ep, uSpan);
+      trackTex(srvTex);
+      const srvFaceMat = trackMat(new THREE.MeshStandardMaterial({ map: srvTex, metalness: 0.35, roughness: 0.45 }));
+
+      const boxMats = isRear
+        ? [serverSideMat, serverSideMat, serverSideMat, serverSideMat, serverSideMat, srvFaceMat]
+        : [serverSideMat, serverSideMat, serverSideMat, serverSideMat, srvFaceMat, serverSideMat];
+
+      const epGeo = trackGeo(new THREE.BoxGeometry(equipW, epH, equipD));
+      const epMesh = new THREE.Mesh(epGeo, boxMats);
+      epMesh.position.set(0.01, epY, epZ);
+      epMesh.castShadow = true;
+      epMesh.receiveShadow = true;
+      epMesh.userData = { kind: 'endpoint', endpoint: ep, rack } as PickMeta;
+      rackGroup.add(epMesh);
+      pickables.push(epMesh);
+
+      endpointCenters.set(ep.id, new THREE.Vector3(rx + 0.01, epY, rz + epZ));
+
+      const faceZ = isRear ? rz + epZ - equipD / 2 - 0.003 : rz + epZ + equipD / 2 + 0.003;
+      for (const [pKey, uv] of portUVs.entries()) {
+        const localX = isRear ? (0.5 - uv.u) * equipW : (uv.u - 0.5) * equipW;
+        const localY = (uv.v - 0.5) * epH;
+        portWorldAnchors.set(`ep:${ep.id}:${pKey}`, {
+          pos: new THREE.Vector3(rx + 0.01 + localX, epY + localY, faceZ),
+          rackId: rack.id,
+          isRear,
+        });
+      }
+      portWorldAnchors.set(`ep:${ep.id}:__default__`, {
+        pos: new THREE.Vector3(rx + 0.01 + equipW * 0.38, epY, faceZ),
+        rackId: rack.id,
+        isRear,
+      });
+
+      if (opts.selectedEndpointId === ep.id) {
+        const selEdge = trackGeo(
+          new THREE.EdgesGeometry(trackGeo(new THREE.BoxGeometry(equipW + 0.014, epH + 0.012, equipD + 0.014))),
+        );
+        const selMat = trackMat(new THREE.LineBasicMaterial({ color: '#9333ea' }));
+        const selWire = new THREE.LineSegments(selEdge, selMat);
+        selWire.position.copy(epMesh.position);
+        rackGroup.add(selWire);
       }
     }
+
+    // 3. 渲染空闲 U 位可点击槽位
     const emptySlotGeo = trackGeo(new THREE.PlaneGeometry(equipW, U_HEIGHT - 0.004));
     for (let u = 1; u <= uTotal; u++) {
       if (occupiedU.has(u)) continue;
@@ -616,102 +922,279 @@ export function buildRackSceneGraph(
     }
   }
 
-  // 渲染设备间 3D 连接线缆（机柜内弧形跳线 + 跨机柜顶部桥架连线）
+  // 解析链路两端对应的精确端口 3D 锚点
+  const resolveAnchor = (id: string, ifName: string, isEndpoint?: boolean) => {
+    const prefix = isEndpoint ? 'ep' : 'dev';
+    const canon = canonicalPortKey(ifName);
+    if (canon) {
+      const exact = portWorldAnchors.get(`${prefix}:${id}:${canon}`);
+      if (exact) return exact;
+    }
+    const raw = (ifName || '').trim().toLowerCase();
+    if (raw) {
+      const byRaw = portWorldAnchors.get(`${prefix}:${id}:${raw}`);
+      if (byRaw) return byRaw;
+    }
+    return portWorldAnchors.get(`${prefix}:${id}:__default__`) || null;
+  };
+
+  // 渲染结构化有序 3D 线缆（精确到端口 + 同机柜理线槽排序 + 跨机柜顶部走线桥架区间排布 + 光纤/网线区分）
   if (opts.showLinks !== false && links.length > 0) {
-    let intraIdx = 0;
-    let crossIdx = 0;
+    interface ResolvedLink {
+      link: RackLink;
+      media: CableMediaInfo;
+      a: { pos: THREE.Vector3; rackId: string; isRear: boolean } | null;
+      b: { pos: THREE.Vector3; rackId: string; isRear: boolean } | null;
+    }
+
+    const intraByRack = new Map<string, ResolvedLink[]>();
+    const crossLinks: ResolvedLink[] = [];
+    const externalLinks: ResolvedLink[] = [];
 
     for (const link of links) {
-      const aAnchor = devicePortAnchors.get(link.aDeviceId);
-      const bAnchor = devicePortAnchors.get(link.bDeviceId);
-      if (!aAnchor && !bAnchor) continue;
+      const a = resolveAnchor(link.aDeviceId, link.aIfName, link.aIsEndpoint);
+      const b = resolveAnchor(link.bDeviceId, link.bIfName, link.bIsEndpoint);
+      if (!a && !b) continue;
+      const item: ResolvedLink = { link, media: classifyCableMedia(link), a, b };
+      if (a && b) {
+        if (a.rackId === b.rackId) {
+          const arr = intraByRack.get(a.rackId) || [];
+          arr.push(item);
+          intraByRack.set(a.rackId, arr);
+        } else {
+          crossLinks.push(item);
+        }
+      } else {
+        externalLinks.push(item);
+      }
+    }
 
-      const isSelected =
-        opts.selectedLinkId === link.id ||
-        opts.selectedDeviceId === link.aDeviceId ||
-        opts.selectedDeviceId === link.bDeviceId;
+    const anyFocusSelected = !!(opts.selectedDeviceId || opts.selectedEndpointId || opts.selectedLinkId);
 
-      const baseColor =
-        link.status === 'down'
-          ? LINK_STATUS_COLOR.down
-          : link.status === 'stale'
-            ? LINK_STATUS_COLOR.stale
-            : link.aRackId === link.bRackId
-              ? '#22c55e'
-              : '#38bdf8';
+    const isLinkHighlighted = (link: RackLink) => {
+      if (opts.selectedLinkId === link.id) return true;
+      if (
+        opts.selectedDeviceId &&
+        ((!link.aIsEndpoint && link.aDeviceId === opts.selectedDeviceId) ||
+          (!link.bIsEndpoint && link.bDeviceId === opts.selectedDeviceId))
+      ) {
+        return true;
+      }
+      if (
+        opts.selectedEndpointId &&
+        ((link.aIsEndpoint && link.aDeviceId === opts.selectedEndpointId) ||
+          (link.bIsEndpoint && link.bDeviceId === opts.selectedEndpointId))
+      ) {
+        return true;
+      }
+      return false;
+    };
 
-      const cableMat = trackMat(
+    const plugGeoFiber = trackGeo(new THREE.BoxGeometry(0.012, 0.01, 0.022));
+    const plugGeoCopper = trackGeo(new THREE.BoxGeometry(0.014, 0.012, 0.018));
+
+    const emitCable = (item: ResolvedLink, waypoints: THREE.Vector3[], drawStartPlug: boolean, drawEndPlug: boolean) => {
+      const { link, media } = item;
+      const highlighted = isLinkHighlighted(link);
+      const colorHex =
+        link.status === 'down' ? '#ef4444' : link.status === 'stale' ? '#f59e0b' : media.color;
+
+      const mat = trackMat(
         new THREE.MeshStandardMaterial({
-          color: baseColor,
-          emissive: baseColor,
-          emissiveIntensity: isSelected ? 0.85 : 0.25,
-          roughness: 0.35,
-          metalness: 0.2,
-          transparent: !isSelected && !!opts.selectedDeviceId,
-          opacity: !isSelected && !!opts.selectedDeviceId ? 0.28 : 0.95,
+          color: colorHex,
+          emissive: colorHex,
+          emissiveIntensity: highlighted ? 0.55 : 0.12,
+          roughness: media.isFiber ? 0.25 : 0.45,
+          metalness: media.isFiber ? 0.25 : 0.1,
+          transparent: !highlighted && anyFocusSelected,
+          opacity: !highlighted && anyFocusSelected ? 0.22 : 0.96,
         }),
       );
 
-      let points: THREE.Vector3[];
-
-      if (aAnchor && bAnchor) {
-        if (link.aRackId === link.bRackId) {
-          // 同机柜内部跳线：从设备 A 面板 -> 右侧理线槽 -> 设备 B 面板
-          const lane = (intraIdx++ % 6) * 0.016;
-          const outZ = aAnchor.front.z + 0.055 + lane;
-          const railX = aAnchor.sideX + lane;
-          const midY = (aAnchor.front.y + bAnchor.front.y) / 2;
-          points = [
-            aAnchor.front.clone(),
-            new THREE.Vector3(aAnchor.front.x + 0.04, aAnchor.front.y, outZ),
-            new THREE.Vector3(railX, aAnchor.front.y, outZ),
-            new THREE.Vector3(railX, midY, outZ + 0.015),
-            new THREE.Vector3(railX, bAnchor.front.y, outZ),
-            new THREE.Vector3(bAnchor.front.x + 0.04, bAnchor.front.y, outZ),
-            bAnchor.front.clone(),
-          ];
-        } else {
-          // 跨机柜连线：出面板 -> 沿立柱上升 -> 机柜顶部桥架 -> 下降至目标机柜设备面板
-          const lane = (crossIdx++ % 8) * 0.022;
-          const trayY = maxRackHeight + 0.22 + lane;
-          points = [
-            aAnchor.front.clone(),
-            new THREE.Vector3(aAnchor.sideX + 0.02, aAnchor.front.y, aAnchor.front.z + 0.06),
-            new THREE.Vector3(aAnchor.sideX + 0.02, trayY, aAnchor.rackTop.z),
-            new THREE.Vector3((aAnchor.sideX + bAnchor.sideX) / 2, trayY + 0.05, (aAnchor.rackTop.z + bAnchor.rackTop.z) / 2),
-            new THREE.Vector3(bAnchor.sideX + 0.02, trayY, bAnchor.rackTop.z),
-            new THREE.Vector3(bAnchor.sideX + 0.02, bAnchor.front.y, bAnchor.front.z + 0.06),
-            bAnchor.front.clone(),
-          ];
-        }
-      } else {
-        // 单端在本场景中的外部上联：绘制上升至顶部桥架的上联指示线与端口节点
-        const anchor = (aAnchor || bAnchor)!;
-        const lane = (crossIdx++ % 6) * 0.025;
-        const topEnd = new THREE.Vector3(anchor.sideX + 0.04 + lane, maxRackHeight + 0.26, anchor.rackTop.z);
-        points = [
-          anchor.front.clone(),
-          new THREE.Vector3(anchor.sideX + 0.03, anchor.front.y, anchor.front.z + 0.06),
-          topEnd,
-        ];
-        const orb = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.024, 12, 12)), cableMat);
-        orb.position.copy(topEnd);
-        orb.userData = { kind: 'link', link } as PickMeta;
-        root.add(orb);
-        pickables.push(orb);
-      }
-
-      const curve = new THREE.CatmullRomCurve3(points);
-      const radius = isSelected ? 0.011 : 0.007;
-      const tubeGeo = trackGeo(new THREE.TubeGeometry(curve, 32, radius, 8, false));
-      const tubeMesh = new THREE.Mesh(tubeGeo, cableMat);
-      tubeMesh.userData = { kind: 'link', link } as PickMeta;
+      const path = buildRoundedOrthogonalPath(waypoints, 0.026);
+      if (path.curves.length === 0) return;
+      const radius = highlighted ? media.radius * 1.45 : media.radius;
+      const tubeGeo = trackGeo(new THREE.TubeGeometry(path, Math.min(96, waypoints.length * 14), radius, 8, false));
+      const tubeMesh = new THREE.Mesh(tubeGeo, mat);
+      tubeMesh.userData = { kind: 'link', link, mediaInfo: media } as PickMeta;
       root.add(tubeMesh);
       pickables.push(tubeMesh);
+
+      // 在端口处渲染接头（光纤 SFP+ 金属模块 / 网线 RJ45 护套）
+      const plugGeo = media.isFiber ? plugGeoFiber : plugGeoCopper;
+      const plugMat = media.isFiber
+        ? trackMat(new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 0.75, roughness: 0.25 }))
+        : mat;
+
+      if (drawStartPlug && waypoints.length >= 1) {
+        const p = new THREE.Mesh(plugGeo, plugMat);
+        p.position.copy(waypoints[0]);
+        root.add(p);
+      }
+      if (drawEndPlug && waypoints.length >= 2) {
+        const p = new THREE.Mesh(plugGeo, plugMat);
+        p.position.copy(waypoints[waypoints.length - 1]);
+        root.add(p);
+      }
+    };
+
+    // 1) 同机柜内部有序布线：按垂直跨度升序排列，短跨度靠内侧槽道、长跨度靠外侧槽道，避免交叉缠绕
+    for (const [rackId, list] of intraByRack.entries()) {
+      const rkMeta = rackMetaById.get(rackId);
+      if (!rkMeta) continue;
+      list.sort((x, y) => {
+        const spanX = Math.abs(x.a!.pos.y - x.b!.pos.y);
+        const spanY = Math.abs(y.a!.pos.y - y.b!.pos.y);
+        if (Math.abs(spanX - spanY) > 0.01) return spanX - spanY;
+        return Math.min(x.a!.pos.y, x.b!.pos.y) - Math.min(y.a!.pos.y, y.b!.pos.y);
+      });
+
+      list.forEach((item, idx) => {
+        const a = item.a!;
+        const b = item.b!;
+        const zSignA = a.isRear ? -1 : 1;
+        const zSignB = b.isRear ? -1 : 1;
+        const lane = idx;
+        // 靠右侧理线槽分层排布，每条线有独立的 X 和 Z 槽位
+        const ductX = rkMeta.rightDuctX + (lane % 5) * 0.013;
+        const plugOutA = 0.032 + (lane % 4) * 0.008;
+        const plugOutB = 0.032 + (lane % 4) * 0.008;
+        const ductZ = rkMeta.frontZ + 0.04 + Math.floor(lane / 5) * 0.014;
+
+        const waypoints = [
+          a.pos,
+          new THREE.Vector3(a.pos.x, a.pos.y, a.pos.z + zSignA * plugOutA),
+          new THREE.Vector3(ductX, a.pos.y, ductZ),
+          new THREE.Vector3(ductX, b.pos.y, ductZ),
+          new THREE.Vector3(b.pos.x, b.pos.y, b.pos.z + zSignB * plugOutB),
+          b.pos,
+        ];
+        emitCable(item, waypoints, true, true);
+      });
     }
+
+    // 2) 跨机柜顶部桥架有序布线（区间图贪心轨道分配，避免跨机柜走线互相穿插）
+    const trayBaseY = maxRackHeight + 0.22;
+    if (crossLinks.length > 0 && rawPositions.length > 1) {
+      // 绘制顶部半透明金属走线桥架（直观呈现跨机柜布线通道）
+      const traySpanX = Math.max(0.8, maxX - minX + 0.7);
+      const trayGeo = trackGeo(new THREE.BoxGeometry(traySpanX, 0.014, 0.16));
+      const trayMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: '#94a3b8',
+          metalness: 0.55,
+          roughness: 0.4,
+          transparent: true,
+          opacity: 0.65,
+        }),
+      );
+      const trayMesh = new THREE.Mesh(trayGeo, trayMat);
+      trayMesh.position.set(0, trayBaseY - 0.012, 0);
+      root.add(trayMesh);
+
+      // 按水平跨度升序 + 左端 X 升序排列，贪心分配不重叠的桥架轨道
+      crossLinks.sort((x, y) => {
+        const spanX = Math.abs(x.a!.pos.x - x.b!.pos.x);
+        const spanY = Math.abs(y.a!.pos.x - y.b!.pos.x);
+        if (Math.abs(spanX - spanY) > 0.05) return spanX - spanY;
+        return Math.min(x.a!.pos.x, x.b!.pos.x) - Math.min(y.a!.pos.x, y.b!.pos.x);
+      });
+
+      const trackIntervals: [number, number][][] = [];
+      const rackDuctCounter = new Map<string, number>();
+
+      for (const item of crossLinks) {
+        const a = item.a!;
+        const b = item.b!;
+        const rkA = rackMetaById.get(a.rackId);
+        const rkB = rackMetaById.get(b.rackId);
+        if (!rkA || !rkB) continue;
+
+        const xMin = Math.min(rkA.rx, rkB.rx) - 0.04;
+        const xMax = Math.max(rkA.rx, rkB.rx) + 0.04;
+
+        let assignedTrack = -1;
+        for (let t = 0; t < trackIntervals.length; t++) {
+          const overlaps = trackIntervals[t].some(([s, e]) => xMin <= e && s <= xMax);
+          if (!overlaps) {
+            assignedTrack = t;
+            trackIntervals[t].push([xMin, xMax]);
+            break;
+          }
+        }
+        if (assignedTrack === -1) {
+          assignedTrack = trackIntervals.length;
+          trackIntervals.push([[xMin, xMax]]);
+        }
+
+        const idxA = rackDuctCounter.get(a.rackId) || 0;
+        rackDuctCounter.set(a.rackId, idxA + 1);
+        const idxB = rackDuctCounter.get(b.rackId) || 0;
+        rackDuctCounter.set(b.rackId, idxB + 1);
+
+        const ductAX = rkA.rightDuctX + 0.02 + (idxA % 4) * 0.013;
+        const ductBX = rkB.rightDuctX + 0.02 + (idxB % 4) * 0.013;
+        const zSignA = a.isRear ? -1 : 1;
+        const zSignB = b.isRear ? -1 : 1;
+        const plugOutA = 0.036 + (idxA % 3) * 0.008;
+        const plugOutB = 0.036 + (idxB % 3) * 0.008;
+
+        // 桥架内按 4 列 × 多层网格整齐排布
+        const trayZ = ((assignedTrack % 4) - 1.5) * 0.032;
+        const trayY = trayBaseY + Math.floor(assignedTrack / 4) * 0.02;
+
+        const waypoints = [
+          a.pos,
+          new THREE.Vector3(a.pos.x, a.pos.y, a.pos.z + zSignA * plugOutA),
+          new THREE.Vector3(ductAX, a.pos.y, a.pos.z + zSignA * plugOutA),
+          new THREE.Vector3(ductAX, trayY, a.pos.z + zSignA * plugOutA),
+          new THREE.Vector3(ductAX, trayY, trayZ),
+          new THREE.Vector3(ductBX, trayY, trayZ),
+          new THREE.Vector3(ductBX, trayY, b.pos.z + zSignB * plugOutB),
+          new THREE.Vector3(ductBX, b.pos.y, b.pos.z + zSignB * plugOutB),
+          new THREE.Vector3(b.pos.x, b.pos.y, b.pos.z + zSignB * plugOutB),
+          b.pos,
+        ];
+        emitCable(item, waypoints, true, true);
+      }
+    }
+
+    // 3) 外部上联（对端不在当前场景中）：沿右侧槽道规整上升至顶部桥架并带终端节点
+    externalLinks.forEach((item, idx) => {
+      const anchor = (item.a || item.b)!;
+      const rk = rackMetaById.get(anchor.rackId);
+      if (!rk) return;
+      const zSign = anchor.isRear ? -1 : 1;
+      const ductX = rk.rightDuctX + 0.055 + (idx % 4) * 0.014;
+      const plugOut = 0.036 + (idx % 3) * 0.008;
+      const topEnd = new THREE.Vector3(ductX, trayBaseY + 0.05, rk.rz);
+
+      emitCable(
+        item,
+        [
+          anchor.pos,
+          new THREE.Vector3(anchor.pos.x, anchor.pos.y, anchor.pos.z + zSign * plugOut),
+          new THREE.Vector3(ductX, anchor.pos.y, anchor.pos.z + zSign * plugOut),
+          new THREE.Vector3(ductX, topEnd.y, anchor.pos.z + zSign * plugOut),
+          topEnd,
+        ],
+        true,
+        false,
+      );
+
+      const orbColor =
+        item.link.status === 'down' ? '#ef4444' : item.link.status === 'stale' ? '#f59e0b' : item.media.color;
+      const orbMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: orbColor, emissive: orbColor, emissiveIntensity: 0.35 }),
+      );
+      const orb = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.02, 12, 12)), orbMat);
+      orb.position.copy(topEnd);
+      orb.userData = { kind: 'link', link: item.link, mediaInfo: item.media } as PickMeta;
+      root.add(orb);
+      pickables.push(orb);
+    });
   }
 
-  // 计算场景包围球以便自动适配相机
   const box = new THREE.Box3().setFromObject(root);
   const sphere = new THREE.Sphere();
   if (box.isEmpty()) {
@@ -726,6 +1209,7 @@ export function buildRackSceneGraph(
     pickables,
     rackCenters,
     deviceCenters,
+    endpointCenters,
     boundsCenter: sphere.center,
     boundsRadius: Math.max(1.2, sphere.radius),
     pulsingMaterials,

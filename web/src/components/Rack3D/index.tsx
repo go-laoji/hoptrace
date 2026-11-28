@@ -2,7 +2,7 @@ import { Tag } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { Device, Rack, RackLink, RackScene } from '@/services/hoptrace';
+import type { Device, Endpoint, Rack, RackLink, RackScene } from '@/services/hoptrace';
 import { buildRackSceneGraph, type BuiltSceneResult, type PickMeta } from './sceneBuilder';
 
 export type CameraPreset = 'iso' | 'front' | 'rear' | 'top';
@@ -12,6 +12,7 @@ export interface Rack3DViewerProps {
   height?: number | string;
   selectedRackId?: string | null;
   selectedDeviceId?: string | null;
+  selectedEndpointId?: string | null;
   selectedLinkId?: string | null;
   showLinks?: boolean;
   showLabels?: boolean;
@@ -19,6 +20,7 @@ export interface Rack3DViewerProps {
   presetVersion?: number;
   onSelectRack?: (rack: Rack | null) => void;
   onSelectDevice?: (device: Device | null) => void;
+  onSelectEndpoint?: (endpoint: Endpoint | null) => void;
   onSelectLink?: (link: RackLink | null) => void;
   onSelectEmptySlot?: (rack: Rack, uStart: number, maxAvailableU: number) => void;
 }
@@ -34,6 +36,7 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
   height = 620,
   selectedRackId,
   selectedDeviceId,
+  selectedEndpointId,
   selectedLinkId,
   showLinks = true,
   showLabels = true,
@@ -41,6 +44,7 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
   presetVersion = 0,
   onSelectRack,
   onSelectDevice,
+  onSelectEndpoint,
   onSelectLink,
   onSelectEmptySlot,
 }) => {
@@ -56,8 +60,20 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
   const targetLookAtRef = useRef<THREE.Vector3 | null>(null);
   const hoveredSlotMeshRef = useRef<THREE.Mesh | null>(null);
 
-  const callbacksRef = useRef({ onSelectRack, onSelectDevice, onSelectLink, onSelectEmptySlot });
-  callbacksRef.current = { onSelectRack, onSelectDevice, onSelectLink, onSelectEmptySlot };
+  const callbacksRef = useRef({
+    onSelectRack,
+    onSelectDevice,
+    onSelectEndpoint,
+    onSelectLink,
+    onSelectEmptySlot,
+  });
+  callbacksRef.current = {
+    onSelectRack,
+    onSelectDevice,
+    onSelectEndpoint,
+    onSelectLink,
+    onSelectEmptySlot,
+  };
 
   // 初始化 Three.js 场景与渲染循环
   useEffect(() => {
@@ -152,9 +168,10 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
       raycaster.setFromCamera(pointer, camera);
       const hits = raycaster.intersectObjects(built.pickables, false);
       if (hits.length === 0) return null;
-      // 优先命中设备、线缆、空闲 U 槽位，其次才是机柜框架
+      // 优先命中设备、服务器、线缆、空闲 U 槽位，其次才是机柜框架
       return (
         hits.find((hit) => hit.object.userData?.kind === 'device') ||
+        hits.find((hit) => hit.object.userData?.kind === 'endpoint') ||
         hits.find((hit) => hit.object.userData?.kind === 'link') ||
         hits.find((hit) => hit.object.userData?.kind === 'slot') ||
         hits[0]
@@ -198,11 +215,15 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
       const meta = (hit?.object.userData as PickMeta) || null;
       if (!meta) {
         callbacksRef.current.onSelectDevice?.(null);
+        callbacksRef.current.onSelectEndpoint?.(null);
         callbacksRef.current.onSelectLink?.(null);
         return;
       }
       if (meta.kind === 'device' && meta.device) {
         callbacksRef.current.onSelectDevice?.(meta.device);
+        if (meta.rack) callbacksRef.current.onSelectRack?.(meta.rack);
+      } else if (meta.kind === 'endpoint' && meta.endpoint) {
+        callbacksRef.current.onSelectEndpoint?.(meta.endpoint);
         if (meta.rack) callbacksRef.current.onSelectRack?.(meta.rack);
       } else if (meta.kind === 'slot' && meta.rack && meta.uStart) {
         callbacksRef.current.onSelectRack?.(meta.rack);
@@ -303,13 +324,14 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
     const built = buildRackSceneGraph(sceneData, {
       selectedRackId,
       selectedDeviceId,
+      selectedEndpointId,
       selectedLinkId,
       showLinks,
       showLabels,
     });
     scene.add(built.root);
     builtRef.current = built;
-  }, [sceneData, selectedRackId, selectedDeviceId, selectedLinkId, showLinks, showLabels]);
+  }, [sceneData, selectedRackId, selectedDeviceId, selectedEndpointId, selectedLinkId, showLinks, showLabels]);
 
   // 视角预设或选中机柜变更时平滑定位相机
   useEffect(() => {
@@ -318,14 +340,16 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
 
     const focusCenter =
       (selectedDeviceId && built.deviceCenters.get(selectedDeviceId)) ||
+      (selectedEndpointId && built.endpointCenters.get(selectedEndpointId)) ||
       (selectedRackId && built.rackCenters.get(selectedRackId)) ||
       built.boundsCenter;
 
-    const dist = selectedDeviceId
-      ? 1.55
-      : selectedRackId
-        ? 2.85
-        : Math.max(3.4, built.boundsRadius * 2.15);
+    const dist =
+      selectedDeviceId || selectedEndpointId
+        ? 1.55
+        : selectedRackId
+          ? 2.85
+          : Math.max(3.4, built.boundsRadius * 2.15);
 
     const nextPos = new THREE.Vector3();
     switch (cameraPreset) {
@@ -346,7 +370,7 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
 
     targetCameraPosRef.current = nextPos;
     targetLookAtRef.current = focusCenter.clone();
-  }, [cameraPreset, presetVersion, selectedRackId, selectedDeviceId, sceneData.racks.length]);
+  }, [cameraPreset, presetVersion, selectedRackId, selectedDeviceId, selectedEndpointId, sceneData.racks.length]);
 
   return (
     <div
@@ -403,6 +427,21 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
               </div>
             </div>
           )}
+          {hover.meta.kind === 'endpoint' && hover.meta.endpoint && (
+            <div>
+              <div style={{ fontWeight: 600, marginBottom: 4, color: '#7e22ce' }}>
+                {hover.meta.endpoint.name || hover.meta.endpoint.ip || hover.meta.endpoint.mac}
+              </div>
+              <div style={{ color: '#475569' }}>IP: {hover.meta.endpoint.ip || '-'}</div>
+              <div style={{ color: '#475569' }}>MAC: {hover.meta.endpoint.mac}</div>
+              <div style={{ color: '#475569' }}>
+                U 位: U{hover.meta.endpoint.rackUStart} ({hover.meta.endpoint.rackUHeight || 1}U)
+              </div>
+              <div style={{ color: '#475569' }}>
+                接入: {hover.meta.endpoint.deviceName || '-'} / {hover.meta.endpoint.ifName || '-'}
+              </div>
+            </div>
+          )}
           {hover.meta.kind === 'slot' && hover.meta.rack && (
             <div>
               <div style={{ fontWeight: 600, marginBottom: 4, color: '#0284c7' }}>
@@ -434,7 +473,9 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
           )}
           {hover.meta.kind === 'link' && hover.meta.link && (
             <div>
-              <div style={{ fontWeight: 600, marginBottom: 4 }}>物理链路 ({hover.meta.link.status})</div>
+              <div style={{ fontWeight: 600, marginBottom: 4 }}>
+                {hover.meta.mediaInfo?.label || '物理链路'} ({hover.meta.link.status})
+              </div>
               <div style={{ color: '#0284c7' }}>
                 {hover.meta.link.aDeviceName} ({hover.meta.link.aIfName})
               </div>
@@ -453,32 +494,41 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
           position: 'absolute',
           left: 12,
           bottom: 12,
-          background: 'rgba(255, 255, 255, 0.9)',
+          background: 'rgba(255, 255, 255, 0.92)',
           border: '1px solid #cbd5e1',
           borderRadius: 6,
           padding: '6px 10px',
           color: '#334155',
           fontSize: 11,
           display: 'flex',
-          gap: 12,
+          flexWrap: 'wrap',
+          gap: 10,
           alignItems: 'center',
           pointerEvents: 'none',
           boxShadow: '0 2px 8px rgba(15, 23, 42, 0.08)',
         }}
       >
         <span>
-          <i style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: '#22c55e', marginRight: 4 }} />
-          机柜内连线 / 在线
+          <i style={{ display: 'inline-block', width: 10, height: 3, borderRadius: 2, background: '#06b6d4', marginRight: 4, verticalAlign: 'middle' }} />
+          10G/SFP+ 光纤
         </span>
         <span>
-          <i style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: '#0284c7', marginRight: 4 }} />
-          跨机柜连线 / 空槽可点上架
+          <i style={{ display: 'inline-block', width: 10, height: 3, borderRadius: 2, background: '#eab308', marginRight: 4, verticalAlign: 'middle' }} />
+          40G/100G 光纤
         </span>
         <span>
-          <i style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: '#ef4444', marginRight: 4 }} />
-          中断 / 离线
+          <i style={{ display: 'inline-block', width: 10, height: 3, borderRadius: 2, background: '#2563eb', marginRight: 4, verticalAlign: 'middle' }} />
+          GE 电口网线
         </span>
-        <span style={{ color: '#64748b' }}>左键旋转 · 右键平移 · 滚轮缩放 · 点击空U位上架</span>
+        <span>
+          <i style={{ display: 'inline-block', width: 10, height: 3, borderRadius: 2, background: '#16a34a', marginRight: 4, verticalAlign: 'middle' }} />
+          服务器接入网线
+        </span>
+        <span>
+          <i style={{ display: 'inline-block', width: 10, height: 3, borderRadius: 2, background: '#ef4444', marginRight: 4, verticalAlign: 'middle' }} />
+          中断
+        </span>
+        <span style={{ color: '#64748b' }}>点击空U位上架 · 滚轮缩放</span>
       </div>
     </div>
   );
