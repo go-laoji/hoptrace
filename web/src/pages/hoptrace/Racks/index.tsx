@@ -46,18 +46,22 @@ import {
   createRack,
   deleteRack,
   type Device,
+  type Endpoint,
   getRackScene,
   listDevices,
+  listEndpoints,
   listSites,
   mountRackDevice,
+  mountRackEndpoint,
   type Rack,
   type RackLink,
   type RackScene,
   type Site,
   unmountRackDevice,
+  unmountRackEndpoint,
   updateRack,
 } from '@/services/hoptrace';
-import { fmtBps, IF_KIND_META, RACK_STATUS_META, ROLE_META, STATUS_META } from '../constants';
+import { ENDPOINT_TYPE_META, fmtBps, IF_KIND_META, RACK_STATUS_META, ROLE_META, STATUS_META } from '../constants';
 
 const RacksPage: React.FC = () => {
   const location = useLocation();
@@ -68,12 +72,14 @@ const RacksPage: React.FC = () => {
 
   const [sites, setSites] = useState<Site[]>([]);
   const [allDevices, setAllDevices] = useState<Device[]>([]);
+  const [allEndpoints, setAllEndpoints] = useState<Endpoint[]>([]);
   const [siteId, setSiteId] = useState<string | undefined>(initialSiteId);
-  const [scene, setScene] = useState<RackScene>({ racks: [], devices: [], links: [] });
+  const [scene, setScene] = useState<RackScene>({ racks: [], devices: [], links: [], interfaces: [], endpoints: [] });
   const [loading, setLoading] = useState(false);
 
   const [selectedRackId, setSelectedRackId] = useState<string | null>(null);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
+  const [selectedEndpointId, setSelectedEndpointId] = useState<string | null>(null);
   const [selectedLinkId, setSelectedLinkId] = useState<string | null>(null);
   const [rightTab, setRightTab] = useState<string>('racks');
   const [ifFilter, setIfFilter] = useState<'all' | 'up' | 'down' | 'uplink' | 'error'>('all');
@@ -88,6 +94,8 @@ const RacksPage: React.FC = () => {
   const [rackModalOpen, setRackModalOpen] = useState(false);
   const [editingRack, setEditingRack] = useState<Rack | null>(null);
   const [mountModalOpen, setMountModalOpen] = useState(false);
+  const [mountKind, setMountKind] = useState<'device' | 'endpoint'>('device');
+  const [showAllEndpoints, setShowAllEndpoints] = useState(false);
   const [mountTargetRackId, setMountTargetRackId] = useState<string | undefined>(undefined);
   const [mountInitialU, setMountInitialU] = useState<number>(1);
   const [mountMaxAvailU, setMountMaxAvailU] = useState<number | undefined>(undefined);
@@ -95,18 +103,21 @@ const RacksPage: React.FC = () => {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [sRes, dRes, scRes] = await Promise.all([
+      const [sRes, dRes, eRes, scRes] = await Promise.all([
         listSites(),
         listDevices({ page: 1, pageSize: 500 }),
+        listEndpoints({ page: 1, pageSize: 500 }),
         getRackScene(siteId ? { siteId } : undefined),
       ]);
       setSites(sRes.items || []);
       setAllDevices(dRes.items || []);
+      setAllEndpoints(eRes.items || []);
       setScene({
         racks: scRes.racks || [],
         devices: scRes.devices || [],
         links: scRes.links || [],
         interfaces: scRes.interfaces || [],
+        endpoints: scRes.endpoints || [],
       });
     } catch {
       // requestErrorConfig handles toast
@@ -129,6 +140,11 @@ const RacksPage: React.FC = () => {
     [scene.devices, selectedDeviceId],
   );
 
+  const selectedEndpoint = useMemo(
+    () => (scene.endpoints || []).find((e) => e.id === selectedEndpointId) || null,
+    [scene.endpoints, selectedEndpointId],
+  );
+
   const selectedRackDevices = useMemo(
     () =>
       selectedRackId
@@ -137,6 +153,16 @@ const RacksPage: React.FC = () => {
             .sort((a, b) => (b.rackUStart || 0) - (a.rackUStart || 0))
         : [],
     [scene.devices, selectedRackId],
+  );
+
+  const selectedRackEndpoints = useMemo(
+    () =>
+      selectedRackId
+        ? (scene.endpoints || [])
+            .filter((e) => e.rackId === selectedRackId)
+            .sort((a, b) => (b.rackUStart || 0) - (a.rackUStart || 0))
+        : [],
+    [scene.endpoints, selectedRackId],
   );
 
   const selectedDeviceLinks = useMemo(() => {
@@ -194,14 +220,28 @@ const RacksPage: React.FC = () => {
 
   const handleSelectRack = useCallback((rack: Rack | null) => {
     setSelectedRackId(rack?.id || null);
-    if (!rack) setSelectedDeviceId(null);
+    if (!rack) {
+      setSelectedDeviceId(null);
+      setSelectedEndpointId(null);
+    }
   }, []);
 
   const handleSelectDevice = useCallback((device: Device | null) => {
     setSelectedDeviceId(device?.id || null);
+    setSelectedEndpointId(null);
     setSelectedLinkId(null);
     if (device) {
       if (device.rackId) setSelectedRackId(device.rackId);
+      setRightTab('device');
+    }
+  }, []);
+
+  const handleSelectEndpoint = useCallback((ep: Endpoint | null) => {
+    setSelectedEndpointId(ep?.id || null);
+    setSelectedDeviceId(null);
+    setSelectedLinkId(null);
+    if (ep) {
+      if (ep.rackId) setSelectedRackId(ep.rackId);
       setRightTab('device');
     }
   }, []);
@@ -229,6 +269,7 @@ const RacksPage: React.FC = () => {
   const handleResetView = () => {
     setSelectedRackId(null);
     setSelectedDeviceId(null);
+    setSelectedEndpointId(null);
     setSelectedLinkId(null);
     setCameraPreset('iso');
     setPresetVersion((v) => v + 1);
@@ -248,18 +289,37 @@ const RacksPage: React.FC = () => {
     await loadData();
   };
 
-  // 计算当前选中机柜已占用的 U 位集合（用于右侧简明 U 位槽位预览）
+  const handleUnmountEndpoint = async (rackId: string, endpointId: string) => {
+    await unmountRackEndpoint(rackId, endpointId);
+    message.success('终端已下架');
+    if (selectedEndpointId === endpointId) setSelectedEndpointId(null);
+    await loadData();
+  };
+
+  // 计算当前选中机柜已占用的 U 位集合（包含网络设备 + 已上架终端）
   const rackSlotMap = useMemo(() => {
-    const map = new Map<number, Device>();
+    const map = new Map<number, { kind: 'device'; device: Device } | { kind: 'endpoint'; endpoint: Endpoint }>();
     for (const d of selectedRackDevices) {
       const start = d.rackUStart || 1;
       const span = d.rackUHeight || 1;
       for (let u = start; u < start + span; u++) {
-        map.set(u, d);
+        map.set(u, { kind: 'device', device: d });
+      }
+    }
+    for (const e of selectedRackEndpoints) {
+      const start = e.rackUStart || 1;
+      const span = e.rackUHeight || 1;
+      for (let u = start; u < start + span; u++) {
+        map.set(u, { kind: 'endpoint', endpoint: e });
       }
     }
     return map;
-  }, [selectedRackDevices]);
+  }, [selectedRackDevices, selectedRackEndpoints]);
+
+  const rackableEndpoints = useMemo(() => {
+    if (showAllEndpoints) return allEndpoints;
+    return allEndpoints.filter((e) => e.rackable || e.type === 'server');
+  }, [allEndpoints, showAllEndpoints]);
 
   return (
     <div
@@ -365,7 +425,9 @@ const RacksPage: React.FC = () => {
 
         <Space wrap size={6}>
           <Tag color="blue" style={{ marginRight: 0 }}>机柜 {scene.racks.length}</Tag>
-          <Tag color="green" style={{ marginRight: 0 }}>设备 {scene.devices.length}</Tag>
+          <Tag color="green" style={{ marginRight: 0 }}>
+            上架 {scene.devices.length + (scene.endpoints?.length || 0)}
+          </Tag>
           <Tag color="cyan" style={{ marginRight: 0 }}>链路 {scene.links.length}</Tag>
           <Tag color={avgUsage > 80 ? 'red' : 'geekblue'} style={{ marginRight: 0 }}>U位 {avgUsage}%</Tag>
           <Button
@@ -444,6 +506,7 @@ const RacksPage: React.FC = () => {
               height="100%"
               selectedRackId={selectedRackId}
               selectedDeviceId={selectedDeviceId}
+              selectedEndpointId={selectedEndpointId}
               selectedLinkId={selectedLinkId}
               showLinks={showLinks}
               showLabels={showLabels}
@@ -451,6 +514,7 @@ const RacksPage: React.FC = () => {
               presetVersion={presetVersion}
               onSelectRack={handleSelectRack}
               onSelectDevice={handleSelectDevice}
+              onSelectEndpoint={handleSelectEndpoint}
               onSelectLink={handleSelectLink}
               onSelectEmptySlot={handleSelectEmptySlot}
             />
@@ -540,64 +604,121 @@ const RacksPage: React.FC = () => {
                       </Descriptions>
 
                       <div style={{ marginTop: 8, marginBottom: 4, fontWeight: 500, fontSize: 12 }}>
-                        已上架设备 ({selectedRackDevices.length})
+                        已上架设备与服务器 ({selectedRackDevices.length + selectedRackEndpoints.length})
                       </div>
-                      {selectedRackDevices.length === 0 ? (
+                      {selectedRackDevices.length === 0 && selectedRackEndpoints.length === 0 ? (
                         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                          暂未上架设备，点击右上角“上架”绑定设备
+                          暂未上架设备，点击右上角“上架”或直接点击 3D 空槽位绑定
                         </Typography.Text>
                       ) : (
-                        <List
-                          size="small"
-                          dataSource={selectedRackDevices}
-                          renderItem={(d) => {
-                            const span = d.rackUHeight || 1;
-                            const uLabel =
-                              span > 1
-                                ? `U${d.rackUStart}-U${(d.rackUStart || 1) + span - 1}`
-                                : `U${d.rackUStart}`;
-                            return (
-                              <List.Item
-                                style={{
-                                  padding: '6px 4px',
-                                  cursor: 'pointer',
-                                  background: selectedDeviceId === d.id ? '#e6f4ff' : undefined,
-                                  borderRadius: 4,
-                                }}
-                                onClick={() => handleSelectDevice(d)}
-                                actions={[
-                                  <Popconfirm
-                                    key="unmount"
-                                    title="确认将该设备下架？"
-                                    onConfirm={(e) => {
-                                      e?.stopPropagation();
-                                      handleUnmount(selectedRack.id, d.id);
+                        <>
+                          {selectedRackDevices.length > 0 && (
+                            <List
+                              size="small"
+                              dataSource={selectedRackDevices}
+                              renderItem={(d) => {
+                                const span = d.rackUHeight || 1;
+                                const uLabel =
+                                  span > 1
+                                    ? `U${d.rackUStart}-U${(d.rackUStart || 1) + span - 1}`
+                                    : `U${d.rackUStart}`;
+                                return (
+                                  <List.Item
+                                    style={{
+                                      padding: '6px 4px',
+                                      cursor: 'pointer',
+                                      background: selectedDeviceId === d.id ? '#e6f4ff' : undefined,
+                                      borderRadius: 4,
                                     }}
+                                    onClick={() => handleSelectDevice(d)}
+                                    actions={[
+                                      <Popconfirm
+                                        key="unmount"
+                                        title="确认将该设备下架？"
+                                        onConfirm={(e) => {
+                                          e?.stopPropagation();
+                                          handleUnmount(selectedRack.id, d.id);
+                                        }}
+                                      >
+                                        <a onClick={(e) => e.stopPropagation()} style={{ color: '#ff4d4f' }}>
+                                          下架
+                                        </a>
+                                      </Popconfirm>,
+                                    ]}
                                   >
-                                    <a onClick={(e) => e.stopPropagation()} style={{ color: '#ff4d4f' }}>
-                                      下架
-                                    </a>
-                                  </Popconfirm>,
-                                ]}
-                              >
-                                <List.Item.Meta
-                                  title={
-                                    <Space size={4}>
-                                      <Tag color="blue">{uLabel}</Tag>
-                                      <Badge status={STATUS_META[d.status]?.badge || 'default'} />
-                                      <span style={{ fontSize: 12 }}>{d.name}</span>
-                                    </Space>
-                                  }
-                                  description={
-                                    <span style={{ fontSize: 11 }}>
-                                      {d.mgmtIp} · {d.model || d.family}
-                                    </span>
-                                  }
-                                />
-                              </List.Item>
-                            );
-                          }}
-                        />
+                                    <List.Item.Meta
+                                      title={
+                                        <Space size={4}>
+                                          <Tag color="blue">{uLabel}</Tag>
+                                          <Badge status={STATUS_META[d.status]?.badge || 'default'} />
+                                          <span style={{ fontSize: 12 }}>{d.name}</span>
+                                        </Space>
+                                      }
+                                      description={
+                                        <span style={{ fontSize: 11 }}>
+                                          {d.mgmtIp} · {d.model || d.family}
+                                        </span>
+                                      }
+                                    />
+                                  </List.Item>
+                                );
+                              }}
+                            />
+                          )}
+                          {selectedRackEndpoints.length > 0 && (
+                            <List
+                              size="small"
+                              dataSource={selectedRackEndpoints}
+                              renderItem={(ep) => {
+                                const span = ep.rackUHeight || 1;
+                                const uLabel =
+                                  span > 1
+                                    ? `U${ep.rackUStart}-U${(ep.rackUStart || 1) + span - 1}`
+                                    : `U${ep.rackUStart}`;
+                                return (
+                                  <List.Item
+                                    style={{
+                                      padding: '6px 4px',
+                                      cursor: 'pointer',
+                                      background: selectedEndpointId === ep.id ? '#e6f4ff' : undefined,
+                                      borderRadius: 4,
+                                    }}
+                                    onClick={() => handleSelectEndpoint(ep)}
+                                    actions={[
+                                      <Popconfirm
+                                        key="unmount"
+                                        title="确认将该终端/服务器下架？"
+                                        onConfirm={(e) => {
+                                          e?.stopPropagation();
+                                          handleUnmountEndpoint(selectedRack.id, ep.id);
+                                        }}
+                                      >
+                                        <a onClick={(e) => e.stopPropagation()} style={{ color: '#ff4d4f' }}>
+                                          下架
+                                        </a>
+                                      </Popconfirm>,
+                                    ]}
+                                  >
+                                    <List.Item.Meta
+                                      title={
+                                        <Space size={4}>
+                                          <Tag color="purple">{uLabel}</Tag>
+                                          <Badge status={STATUS_META[ep.status]?.badge || 'default'} />
+                                          <span style={{ fontSize: 12 }}>{ep.name || ep.ip || ep.mac}</span>
+                                        </Space>
+                                      }
+                                      description={
+                                        <span style={{ fontSize: 11 }}>
+                                          {ep.ip || ep.mac} · {ENDPOINT_TYPE_META[ep.type]?.label || ep.type}
+                                        </span>
+                                      }
+                                    />
+                                  </List.Item>
+                                );
+                              }}
+                            />
+                          )}
+                        </>
                       )}
 
                       {/* 紧凑 U 位占用条（点击空闲 U 位可直接上架） */}
@@ -608,26 +729,44 @@ const RacksPage: React.FC = () => {
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}>
                           {Array.from({ length: selectedRack.uHeight }, (_, idx) => {
                             const u = idx + 1;
-                            const dev = rackSlotMap.get(u);
+                            const occ = rackSlotMap.get(u);
                             let maxAvail = 0;
-                            if (!dev) {
+                            if (!occ) {
                               for (let k = u; k <= selectedRack.uHeight && !rackSlotMap.has(k); k++) {
                                 maxAvail++;
                               }
                             }
+                            const isSelected =
+                              occ &&
+                              ((occ.kind === 'device' && selectedDeviceId === occ.device.id) ||
+                                (occ.kind === 'endpoint' && selectedEndpointId === occ.endpoint.id));
+                            const bg = !occ
+                              ? '#e2e8f0'
+                              : isSelected
+                                ? '#1677ff'
+                                : occ.kind === 'endpoint'
+                                  ? occ.endpoint.status === 'online'
+                                    ? '#722ed1'
+                                    : '#ff4d4f'
+                                  : occ.device.status === 'online'
+                                    ? '#52c41a'
+                                    : '#ff4d4f';
+                            const label = !occ
+                              ? `U${u}: 空闲（向上连续可用 ${maxAvail}U，点击直接上架）`
+                              : occ.kind === 'device'
+                                ? `U${u}: ${occ.device.name}`
+                                : `U${u}: [服务器/终端] ${occ.endpoint.name || occ.endpoint.ip || occ.endpoint.mac}`;
                             return (
                               <div
                                 key={u}
-                                title={
-                                  dev
-                                    ? `U${u}: ${dev.name}`
-                                    : `U${u}: 空闲（向上连续可用 ${maxAvail}U，点击直接上架）`
-                                }
+                                title={label}
                                 onClick={() => {
-                                  if (dev) {
-                                    handleSelectDevice(dev);
-                                  } else {
+                                  if (!occ) {
                                     openMountAtSlot(selectedRack.id, u, maxAvail);
+                                  } else if (occ.kind === 'device') {
+                                    handleSelectDevice(occ.device);
+                                  } else {
+                                    handleSelectEndpoint(occ.endpoint);
                                   }
                                 }}
                                 style={{
@@ -638,14 +777,8 @@ const RacksPage: React.FC = () => {
                                   fontSize: 10,
                                   borderRadius: 2,
                                   cursor: 'pointer',
-                                  background: dev
-                                    ? selectedDeviceId === dev.id
-                                      ? '#1677ff'
-                                      : dev.status === 'online'
-                                        ? '#52c41a'
-                                        : '#ff4d4f'
-                                    : '#e2e8f0',
-                                  color: dev ? '#fff' : '#475569',
+                                  background: bg,
+                                  color: occ ? '#fff' : '#475569',
                                 }}
                               >
                                 {u}
@@ -707,9 +840,41 @@ const RacksPage: React.FC = () => {
 
               {rightTab === 'device' && (
                 <div>
-                  {!selectedDevice ? (
-                    <Empty description="请在 3D 视图或机柜列表中点击一台设备" style={{ marginTop: 80 }} />
-                  ) : (
+                  {!selectedDevice && !selectedEndpoint ? (
+                    <Empty description="请在 3D 视图或机柜列表中点击一台设备或服务器" style={{ marginTop: 80 }} />
+                  ) : selectedEndpoint ? (
+                    <div>
+                      <Descriptions
+                        bordered
+                        size="small"
+                        column={1}
+                        title={
+                          <Space>
+                            <Badge status={STATUS_META[selectedEndpoint.status]?.badge || 'default'} />
+                            <span>{selectedEndpoint.name || selectedEndpoint.ip || selectedEndpoint.mac}</span>
+                            <Tag color="purple">
+                              {ENDPOINT_TYPE_META[selectedEndpoint.type]?.label || selectedEndpoint.type}
+                            </Tag>
+                          </Space>
+                        }
+                      >
+                        <Descriptions.Item label="IP 地址">{selectedEndpoint.ip || '-'}</Descriptions.Item>
+                        <Descriptions.Item label="MAC 地址">{selectedEndpoint.mac}</Descriptions.Item>
+                        <Descriptions.Item label="OUI 厂商">{selectedEndpoint.vendor || '-'}</Descriptions.Item>
+                        <Descriptions.Item label="所在 U 位">
+                          U{selectedEndpoint.rackUStart} (占用 {selectedEndpoint.rackUHeight || 1}U ·{' '}
+                          {selectedEndpoint.rackSide === 'rear' ? '后置' : '前置'})
+                        </Descriptions.Item>
+                        <Descriptions.Item label="接入交换机">
+                          {selectedEndpoint.deviceName || '-'} / <code>{selectedEndpoint.ifName || '-'}</code> (VLAN{' '}
+                          {selectedEndpoint.vlan})
+                        </Descriptions.Item>
+                        {selectedEndpoint.owner && (
+                          <Descriptions.Item label="责任人">{selectedEndpoint.owner}</Descriptions.Item>
+                        )}
+                      </Descriptions>
+                    </div>
+                  ) : selectedDevice ? (
                     <div>
                       <Descriptions
                         bordered
@@ -923,7 +1088,7 @@ const RacksPage: React.FC = () => {
                         />
                       )}
                     </div>
-                  )}
+                  ) : null}
                 </div>
               )}
 
@@ -1080,12 +1245,12 @@ const RacksPage: React.FC = () => {
         <ProFormTextArea name="description" label="备注说明" fieldProps={{ rows: 2 }} />
       </ModalForm>
 
-      {/* 设备上架弹窗 */}
+      {/* 设备 / 服务器上架弹窗 */}
       <ModalForm
         title={
           mountMaxAvailU
-            ? `设备上架到 U${mountInitialU}（向上连续可用 ${mountMaxAvailU}U）`
-            : '设备上架到机柜'
+            ? `上架到 U${mountInitialU}（向上连续可用 ${mountMaxAvailU}U）`
+            : '设备 / 服务器上架到机柜'
         }
         open={mountModalOpen}
         modalProps={{ destroyOnClose: true }}
@@ -1097,19 +1262,51 @@ const RacksPage: React.FC = () => {
           side: 'front',
         }}
         onFinish={async (vals) => {
-          await mountRackDevice(vals.rackId, {
-            deviceId: vals.deviceId,
-            uStart: Number(vals.uStart || 1),
-            uHeight: Number(vals.uHeight || 1),
-            side: vals.side || 'front',
-          });
-          message.success('设备上架成功');
-          setSelectedRackId(vals.rackId);
-          setSelectedDeviceId(vals.deviceId);
+          if (mountKind === 'endpoint') {
+            await mountRackEndpoint(vals.rackId, {
+              endpointId: vals.endpointId,
+              uStart: Number(vals.uStart || 1),
+              uHeight: Number(vals.uHeight || 1),
+              side: vals.side || 'front',
+            });
+            message.success('终端/服务器上架成功');
+            setSelectedRackId(vals.rackId);
+            setSelectedEndpointId(vals.endpointId);
+            setSelectedDeviceId(null);
+          } else {
+            await mountRackDevice(vals.rackId, {
+              deviceId: vals.deviceId,
+              uStart: Number(vals.uStart || 1),
+              uHeight: Number(vals.uHeight || 1),
+              side: vals.side || 'front',
+            });
+            message.success('网络设备上架成功');
+            setSelectedRackId(vals.rackId);
+            setSelectedDeviceId(vals.deviceId);
+            setSelectedEndpointId(null);
+          }
           await loadData();
           return true;
         }}
       >
+        <div style={{ marginBottom: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Segmented
+            value={mountKind}
+            onChange={(v) => setMountKind(v as 'device' | 'endpoint')}
+            options={[
+              { label: `网络设备 (${allDevices.length})`, value: 'device' },
+              { label: `机房服务器 / 可上架终端 (${rackableEndpoints.length})`, value: 'endpoint' },
+            ]}
+          />
+          {mountKind === 'endpoint' && (
+            <Space size={4}>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                显示全部终端
+              </Typography.Text>
+              <Switch size="small" checked={showAllEndpoints} onChange={setShowAllEndpoints} />
+            </Space>
+          )}
+        </div>
         <ProFormSelect
           name="rackId"
           label="目标机柜"
@@ -1119,16 +1316,30 @@ const RacksPage: React.FC = () => {
             value: r.id,
           }))}
         />
-        <ProFormSelect
-          name="deviceId"
-          label="选择网络设备"
-          rules={[{ required: true }]}
-          showSearch
-          options={allDevices.map((d) => ({
-            label: `${d.name} (${d.mgmtIp || '无IP'})${d.rackId && d.rackId !== '0' ? ` [当前在机柜#${d.rackId} U${d.rackUStart}]` : ' [未上架]'}`,
-            value: d.id,
-          }))}
-        />
+        {mountKind === 'device' ? (
+          <ProFormSelect
+            name="deviceId"
+            label="选择网络设备"
+            rules={[{ required: true }]}
+            showSearch
+            options={allDevices.map((d) => ({
+              label: `${d.name} (${d.mgmtIp || '无IP'})${d.rackId && d.rackId !== '0' ? ` [当前在机柜#${d.rackId} U${d.rackUStart}]` : ' [未上架]'}`,
+              value: d.id,
+            }))}
+          />
+        ) : (
+          <ProFormSelect
+            name="endpointId"
+            label="选择服务器 / 可上架终端"
+            rules={[{ required: true }]}
+            showSearch
+            extra="可在「接入终端」页将设备标记为“可上架机柜”，或开启右上角开关直接选取任意终端"
+            options={rackableEndpoints.map((e) => ({
+              label: `${e.name || e.ip || e.mac} (${e.ip || e.mac} · ${ENDPOINT_TYPE_META[e.type]?.label || e.type})${e.rackId && e.rackId !== '0' ? ` [当前在机柜#${e.rackId} U${e.rackUStart}]` : ' [未上架]'}`,
+              value: e.id,
+            }))}
+          />
+        )}
         <Row gutter={12}>
           <Col span={8}>
             <ProFormDigit

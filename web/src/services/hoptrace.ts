@@ -245,6 +245,11 @@ export interface Endpoint {
   ssid?: string;
   apName?: string;
   rssi?: number;
+  rackable?: boolean;
+  rackId?: string;
+  rackUStart?: number;
+  rackUHeight?: number;
+  rackSide?: string;
 }
 
 export interface EndpointLocation {
@@ -342,6 +347,7 @@ export const listEndpoints = (params: {
   type?: string;
   deviceId?: string;
   accessType?: string;
+  rackable?: string;
   page?: number;
   pageSize?: number;
 }) => request<{ items: Endpoint[]; total: string }>('/api/v1/endpoints', { params });
@@ -358,6 +364,8 @@ export const updateEndpoint = (
     trust?: string;
     type?: string;
     remark?: string;
+    rackable?: boolean;
+    rackableSpecified?: boolean;
   },
 ) => request<Endpoint>(`/api/v1/endpoints/${id}`, { method: 'PUT', data });
 
@@ -801,6 +809,8 @@ export interface RackLink {
   kind: string;
   status: 'up' | 'down' | 'stale' | string;
   members: string[];
+  aIsEndpoint?: boolean;
+  bIsEndpoint?: boolean;
 }
 
 export interface RackScene {
@@ -808,6 +818,7 @@ export interface RackScene {
   devices: Device[];
   links: RackLink[];
   interfaces?: DeviceInterface[];
+  endpoints?: Endpoint[];
 }
 
 export const listRacks = (params?: { siteId?: string; keyword?: string; status?: string }) =>
@@ -856,6 +867,14 @@ export const mountRackDevice = (
 
 export const unmountRackDevice = (rackId: string, deviceId: string) =>
   request(`/api/v1/racks/${rackId}/devices/${deviceId}`, { method: 'DELETE' });
+
+export const mountRackEndpoint = (
+  rackId: string,
+  data: { endpointId: string; uStart: number; uHeight: number; side?: 'front' | 'rear' },
+) => request<Endpoint>(`/api/v1/racks/${rackId}/mount-endpoint`, { method: 'POST', data });
+
+export const unmountRackEndpoint = (rackId: string, endpointId: string) =>
+  request(`/api/v1/racks/${rackId}/endpoints/${endpointId}`, { method: 'DELETE' });
 
 export const getRackScene = (params?: { siteId?: string; rackId?: string }) =>
   request<RackScene>('/api/v1/rack-scene', { params });

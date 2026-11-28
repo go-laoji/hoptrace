@@ -78,6 +78,24 @@ const EndpointsPage: React.FC = () => {
       },
     },
     {
+      title: '机房属性',
+      dataIndex: 'rackable',
+      width: 120,
+      valueEnum: {
+        true: { text: '可上架机柜' },
+        false: { text: '办公终端' },
+      },
+      render: (_, r) =>
+        r.rackable || r.type === 'server' ? (
+          <Space size={2}>
+            <Tag color="purple">可上架机柜</Tag>
+            {r.rackId && r.rackId !== '0' && <Tag color="blue">U{r.rackUStart}</Tag>}
+          </Space>
+        ) : (
+          <Tag>办公终端</Tag>
+        ),
+    },
+    {
       title: '信任状态',
       dataIndex: 'trust',
       width: 105,
@@ -217,6 +235,7 @@ const EndpointsPage: React.FC = () => {
                     trust: params.trust,
                     type: params.type,
                     accessType: params.accessType,
+                    rackable: params.rackable,
                     page: params.current,
                     pageSize: params.pageSize,
                   });
@@ -259,6 +278,7 @@ const EndpointsPage: React.FC = () => {
                 owner: editing.owner,
                 trust: editing.trust,
                 type: editing.typeManual ? editing.type : undefined,
+                rackable: editing.rackable || editing.type === 'server' ? 'true' : 'false',
                 tags: editing.tags || [],
                 remark: editing.remark,
               }
@@ -266,7 +286,11 @@ const EndpointsPage: React.FC = () => {
         }
         onFinish={async (vals) => {
           if (!editing) return false;
-          await updateEndpoint(editing.id, vals);
+          await updateEndpoint(editing.id, {
+            ...vals,
+            rackable: vals.rackable === 'true',
+            rackableSpecified: true,
+          });
           message.success('台账已保存');
           setEditing(null);
           actionRef.current?.reload();
@@ -285,6 +309,14 @@ const EndpointsPage: React.FC = () => {
           label="终端类型（留空自动识别）"
           allowClear
           options={Object.entries(ENDPOINT_TYPE_META).map(([k, v]) => ({ label: v.label, value: k }))}
+        />
+        <ProFormSelect
+          name="rackable"
+          label="机房上架属性"
+          options={[
+            { label: '可上架机柜（服务器 / 存储 / 机房主机）', value: 'true' },
+            { label: '办公终端（不上架机柜）', value: 'false' },
+          ]}
         />
         <ProFormSelect name="tags" label="标签" mode="tags" placeholder="输入后回车添加标签" />
         <ProFormTextArea name="remark" label="备注" />
