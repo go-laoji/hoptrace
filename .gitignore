@@ -36,6 +36,7 @@ Thumbs.db
 *.log
 *.walk
 /bin/
+*.pb.go
 
 # Develop tools
 .vscode/
