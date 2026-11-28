@@ -138,6 +138,28 @@ type Device struct {
 	// 查询时填充的统计字段
 	InterfaceCount int
 	EndpointCount  int
+
+	// 机柜上架属性
+	RackID      uint
+	RackUStart  int
+	RackUHeight int
+	RackSide    string
+
+	// 背板/板卡端口布局配置（为空时前端根据采集到的接口自动分组）
+	Boards []DeviceBoard
+}
+
+// DeviceBoard 设备背板/插槽板卡定义。
+type DeviceBoard struct {
+	Slot         int    `json:"slot"`
+	Subslot      int    `json:"subslot"`
+	Name         string `json:"name"`
+	Prefix       string `json:"prefix"`
+	PortCount    int    `json:"port_count"`
+	StartPort    int    `json:"start_port"`
+	UplinkPrefix string `json:"uplink_prefix"`
+	UplinkCount  int    `json:"uplink_count"`
+	UplinkStart  int    `json:"uplink_start"`
 }
 
 // Interface 设备接口(仅保留物理口与聚合口)。

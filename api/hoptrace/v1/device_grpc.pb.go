@@ -28,6 +28,7 @@ const (
 	DeviceService_PollDevice_FullMethodName           = "/hoptrace.v1.DeviceService/PollDevice"
 	DeviceService_ListInterfaces_FullMethodName       = "/hoptrace.v1.DeviceService/ListInterfaces"
 	DeviceService_ListInterfaceMetrics_FullMethodName = "/hoptrace.v1.DeviceService/ListInterfaceMetrics"
+	DeviceService_SaveDeviceBoards_FullMethodName     = "/hoptrace.v1.DeviceService/SaveDeviceBoards"
 )
 
 // DeviceServiceClient is the client API for DeviceService service.
@@ -44,6 +45,7 @@ type DeviceServiceClient interface {
 	PollDevice(ctx context.Context, in *PollDeviceRequest, opts ...grpc.CallOption) (*Device, error)
 	ListInterfaces(ctx context.Context, in *ListInterfacesRequest, opts ...grpc.CallOption) (*ListInterfacesReply, error)
 	ListInterfaceMetrics(ctx context.Context, in *ListInterfaceMetricsRequest, opts ...grpc.CallOption) (*ListInterfaceMetricsReply, error)
+	SaveDeviceBoards(ctx context.Context, in *SaveDeviceBoardsRequest, opts ...grpc.CallOption) (*Device, error)
 }
 
 type deviceServiceClient struct {
@@ -134,6 +136,16 @@ func (c *deviceServiceClient) ListInterfaceMetrics(ctx context.Context, in *List
 	return out, nil
 }
 
+func (c *deviceServiceClient) SaveDeviceBoards(ctx context.Context, in *SaveDeviceBoardsRequest, opts ...grpc.CallOption) (*Device, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Device)
+	err := c.cc.Invoke(ctx, DeviceService_SaveDeviceBoards_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // DeviceServiceServer is the server API for DeviceService service.
 // All implementations must embed UnimplementedDeviceServiceServer
 // for forward compatibility.
@@ -148,6 +160,7 @@ type DeviceServiceServer interface {
 	PollDevice(context.Context, *PollDeviceRequest) (*Device, error)
 	ListInterfaces(context.Context, *ListInterfacesRequest) (*ListInterfacesReply, error)
 	ListInterfaceMetrics(context.Context, *ListInterfaceMetricsRequest) (*ListInterfaceMetricsReply, error)
+	SaveDeviceBoards(context.Context, *SaveDeviceBoardsRequest) (*Device, error)
 	mustEmbedUnimplementedDeviceServiceServer()
 }
 
@@ -181,6 +194,9 @@ func (UnimplementedDeviceServiceServer) ListInterfaces(context.Context, *ListInt
 }
 func (UnimplementedDeviceServiceServer) ListInterfaceMetrics(context.Context, *ListInterfaceMetricsRequest) (*ListInterfaceMetricsReply, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListInterfaceMetrics not implemented")
+}
+func (UnimplementedDeviceServiceServer) SaveDeviceBoards(context.Context, *SaveDeviceBoardsRequest) (*Device, error) {
+	return nil, status.Error(codes.Unimplemented, "method SaveDeviceBoards not implemented")
 }
 func (UnimplementedDeviceServiceServer) mustEmbedUnimplementedDeviceServiceServer() {}
 func (UnimplementedDeviceServiceServer) testEmbeddedByValue()                       {}
@@ -347,6 +363,24 @@ func _DeviceService_ListInterfaceMetrics_Handler(srv interface{}, ctx context.Co
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DeviceService_SaveDeviceBoards_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SaveDeviceBoardsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DeviceServiceServer).SaveDeviceBoards(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DeviceService_SaveDeviceBoards_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DeviceServiceServer).SaveDeviceBoards(ctx, req.(*SaveDeviceBoardsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // DeviceService_ServiceDesc is the grpc.ServiceDesc for DeviceService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -385,6 +419,10 @@ var DeviceService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListInterfaceMetrics",
 			Handler:    _DeviceService_ListInterfaceMetrics_Handler,
+		},
+		{
+			MethodName: "SaveDeviceBoards",
+			Handler:    _DeviceService_SaveDeviceBoards_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

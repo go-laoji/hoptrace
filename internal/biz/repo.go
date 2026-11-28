@@ -36,6 +36,7 @@ type DeviceFilter struct {
 	Family  string
 	Role    string
 	Site    string
+	RackID  uint
 }
 
 // DeviceRepo 设备与接口仓储。

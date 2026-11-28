@@ -23,6 +23,7 @@ var ProviderSet = wire.NewSet(
 	NewIpamUsecase,
 	NewBackupUsecase,
 	NewSiteUsecase,
+	NewRackUsecase,
 )
 
 // NewOptions 从配置构建 biz 运行参数。

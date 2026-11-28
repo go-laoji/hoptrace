@@ -23,6 +23,166 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type DeviceBoard struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Slot          int32                  `protobuf:"varint,1,opt,name=slot,proto3" json:"slot,omitempty"`
+	Subslot       int32                  `protobuf:"varint,2,opt,name=subslot,proto3" json:"subslot,omitempty"`
+	Name          string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Prefix        string                 `protobuf:"bytes,4,opt,name=prefix,proto3" json:"prefix,omitempty"` // GigabitEthernet / XGigabitEthernet / Ten-GigabitEthernet / 10GE / 40GE / Eth
+	PortCount     int32                  `protobuf:"varint,5,opt,name=port_count,json=portCount,proto3" json:"port_count,omitempty"`
+	StartPort     int32                  `protobuf:"varint,6,opt,name=start_port,json=startPort,proto3" json:"start_port,omitempty"`
+	UplinkPrefix  string                 `protobuf:"bytes,7,opt,name=uplink_prefix,json=uplinkPrefix,proto3" json:"uplink_prefix,omitempty"`
+	UplinkCount   int32                  `protobuf:"varint,8,opt,name=uplink_count,json=uplinkCount,proto3" json:"uplink_count,omitempty"`
+	UplinkStart   int32                  `protobuf:"varint,9,opt,name=uplink_start,json=uplinkStart,proto3" json:"uplink_start,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeviceBoard) Reset() {
+	*x = DeviceBoard{}
+	mi := &file_hoptrace_v1_device_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeviceBoard) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeviceBoard) ProtoMessage() {}
+
+func (x *DeviceBoard) ProtoReflect() protoreflect.Message {
+	mi := &file_hoptrace_v1_device_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeviceBoard.ProtoReflect.Descriptor instead.
+func (*DeviceBoard) Descriptor() ([]byte, []int) {
+	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *DeviceBoard) GetSlot() int32 {
+	if x != nil {
+		return x.Slot
+	}
+	return 0
+}
+
+func (x *DeviceBoard) GetSubslot() int32 {
+	if x != nil {
+		return x.Subslot
+	}
+	return 0
+}
+
+func (x *DeviceBoard) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *DeviceBoard) GetPrefix() string {
+	if x != nil {
+		return x.Prefix
+	}
+	return ""
+}
+
+func (x *DeviceBoard) GetPortCount() int32 {
+	if x != nil {
+		return x.PortCount
+	}
+	return 0
+}
+
+func (x *DeviceBoard) GetStartPort() int32 {
+	if x != nil {
+		return x.StartPort
+	}
+	return 0
+}
+
+func (x *DeviceBoard) GetUplinkPrefix() string {
+	if x != nil {
+		return x.UplinkPrefix
+	}
+	return ""
+}
+
+func (x *DeviceBoard) GetUplinkCount() int32 {
+	if x != nil {
+		return x.UplinkCount
+	}
+	return 0
+}
+
+func (x *DeviceBoard) GetUplinkStart() int32 {
+	if x != nil {
+		return x.UplinkStart
+	}
+	return 0
+}
+
+type SaveDeviceBoardsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	Boards        []*DeviceBoard         `protobuf:"bytes,2,rep,name=boards,proto3" json:"boards,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SaveDeviceBoardsRequest) Reset() {
+	*x = SaveDeviceBoardsRequest{}
+	mi := &file_hoptrace_v1_device_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SaveDeviceBoardsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SaveDeviceBoardsRequest) ProtoMessage() {}
+
+func (x *SaveDeviceBoardsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_hoptrace_v1_device_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SaveDeviceBoardsRequest.ProtoReflect.Descriptor instead.
+func (*SaveDeviceBoardsRequest) Descriptor() ([]byte, []int) {
+	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *SaveDeviceBoardsRequest) GetId() int64 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+func (x *SaveDeviceBoardsRequest) GetBoards() []*DeviceBoard {
+	if x != nil {
+		return x.Boards
+	}
+	return nil
+}
+
 type Device struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	Id             int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -56,13 +216,18 @@ type Device struct {
 	CreatedAt      int64                  `protobuf:"varint,29,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	InterfaceCount int32                  `protobuf:"varint,30,opt,name=interface_count,json=interfaceCount,proto3" json:"interface_count,omitempty"`
 	EndpointCount  int32                  `protobuf:"varint,31,opt,name=endpoint_count,json=endpointCount,proto3" json:"endpoint_count,omitempty"`
+	RackId         int64                  `protobuf:"varint,32,opt,name=rack_id,json=rackId,proto3" json:"rack_id,omitempty"`
+	RackUStart     int32                  `protobuf:"varint,33,opt,name=rack_u_start,json=rackUStart,proto3" json:"rack_u_start,omitempty"`
+	RackUHeight    int32                  `protobuf:"varint,34,opt,name=rack_u_height,json=rackUHeight,proto3" json:"rack_u_height,omitempty"`
+	RackSide       string                 `protobuf:"bytes,35,opt,name=rack_side,json=rackSide,proto3" json:"rack_side,omitempty"` // front / rear
+	Boards         []*DeviceBoard         `protobuf:"bytes,36,rep,name=boards,proto3" json:"boards,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Device) Reset() {
 	*x = Device{}
-	mi := &file_hoptrace_v1_device_proto_msgTypes[0]
+	mi := &file_hoptrace_v1_device_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -74,7 +239,7 @@ func (x *Device) String() string {
 func (*Device) ProtoMessage() {}
 
 func (x *Device) ProtoReflect() protoreflect.Message {
-	mi := &file_hoptrace_v1_device_proto_msgTypes[0]
+	mi := &file_hoptrace_v1_device_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -87,7 +252,7 @@ func (x *Device) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Device.ProtoReflect.Descriptor instead.
 func (*Device) Descriptor() ([]byte, []int) {
-	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{0}
+	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *Device) GetId() int64 {
@@ -307,6 +472,41 @@ func (x *Device) GetEndpointCount() int32 {
 	return 0
 }
 
+func (x *Device) GetRackId() int64 {
+	if x != nil {
+		return x.RackId
+	}
+	return 0
+}
+
+func (x *Device) GetRackUStart() int32 {
+	if x != nil {
+		return x.RackUStart
+	}
+	return 0
+}
+
+func (x *Device) GetRackUHeight() int32 {
+	if x != nil {
+		return x.RackUHeight
+	}
+	return 0
+}
+
+func (x *Device) GetRackSide() string {
+	if x != nil {
+		return x.RackSide
+	}
+	return ""
+}
+
+func (x *Device) GetBoards() []*DeviceBoard {
+	if x != nil {
+		return x.Boards
+	}
+	return nil
+}
+
 type ListDevicesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Keyword       string                 `protobuf:"bytes,1,opt,name=keyword,proto3" json:"keyword,omitempty"`
@@ -316,13 +516,14 @@ type ListDevicesRequest struct {
 	Page          int32                  `protobuf:"varint,5,opt,name=page,proto3" json:"page,omitempty"`
 	PageSize      int32                  `protobuf:"varint,6,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	Site          string                 `protobuf:"bytes,7,opt,name=site,proto3" json:"site,omitempty"`
+	RackId        int64                  `protobuf:"varint,8,opt,name=rack_id,json=rackId,proto3" json:"rack_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListDevicesRequest) Reset() {
 	*x = ListDevicesRequest{}
-	mi := &file_hoptrace_v1_device_proto_msgTypes[1]
+	mi := &file_hoptrace_v1_device_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -334,7 +535,7 @@ func (x *ListDevicesRequest) String() string {
 func (*ListDevicesRequest) ProtoMessage() {}
 
 func (x *ListDevicesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hoptrace_v1_device_proto_msgTypes[1]
+	mi := &file_hoptrace_v1_device_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -347,7 +548,7 @@ func (x *ListDevicesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDevicesRequest.ProtoReflect.Descriptor instead.
 func (*ListDevicesRequest) Descriptor() ([]byte, []int) {
-	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{1}
+	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *ListDevicesRequest) GetKeyword() string {
@@ -399,6 +600,13 @@ func (x *ListDevicesRequest) GetSite() string {
 	return ""
 }
 
+func (x *ListDevicesRequest) GetRackId() int64 {
+	if x != nil {
+		return x.RackId
+	}
+	return 0
+}
+
 type ListDevicesReply struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Items         []*Device              `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
@@ -409,7 +617,7 @@ type ListDevicesReply struct {
 
 func (x *ListDevicesReply) Reset() {
 	*x = ListDevicesReply{}
-	mi := &file_hoptrace_v1_device_proto_msgTypes[2]
+	mi := &file_hoptrace_v1_device_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -421,7 +629,7 @@ func (x *ListDevicesReply) String() string {
 func (*ListDevicesReply) ProtoMessage() {}
 
 func (x *ListDevicesReply) ProtoReflect() protoreflect.Message {
-	mi := &file_hoptrace_v1_device_proto_msgTypes[2]
+	mi := &file_hoptrace_v1_device_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -434,7 +642,7 @@ func (x *ListDevicesReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDevicesReply.ProtoReflect.Descriptor instead.
 func (*ListDevicesReply) Descriptor() ([]byte, []int) {
-	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{2}
+	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ListDevicesReply) GetItems() []*Device {
@@ -460,7 +668,7 @@ type GetDeviceRequest struct {
 
 func (x *GetDeviceRequest) Reset() {
 	*x = GetDeviceRequest{}
-	mi := &file_hoptrace_v1_device_proto_msgTypes[3]
+	mi := &file_hoptrace_v1_device_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -472,7 +680,7 @@ func (x *GetDeviceRequest) String() string {
 func (*GetDeviceRequest) ProtoMessage() {}
 
 func (x *GetDeviceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hoptrace_v1_device_proto_msgTypes[3]
+	mi := &file_hoptrace_v1_device_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -485,7 +693,7 @@ func (x *GetDeviceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDeviceRequest.ProtoReflect.Descriptor instead.
 func (*GetDeviceRequest) Descriptor() ([]byte, []int) {
-	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{3}
+	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *GetDeviceRequest) GetId() int64 {
@@ -509,7 +717,7 @@ type CreateDeviceRequest struct {
 
 func (x *CreateDeviceRequest) Reset() {
 	*x = CreateDeviceRequest{}
-	mi := &file_hoptrace_v1_device_proto_msgTypes[4]
+	mi := &file_hoptrace_v1_device_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -521,7 +729,7 @@ func (x *CreateDeviceRequest) String() string {
 func (*CreateDeviceRequest) ProtoMessage() {}
 
 func (x *CreateDeviceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hoptrace_v1_device_proto_msgTypes[4]
+	mi := &file_hoptrace_v1_device_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -534,7 +742,7 @@ func (x *CreateDeviceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateDeviceRequest.ProtoReflect.Descriptor instead.
 func (*CreateDeviceRequest) Descriptor() ([]byte, []int) {
-	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{4}
+	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *CreateDeviceRequest) GetName() string {
@@ -593,7 +801,7 @@ type UpdateDeviceRequest struct {
 
 func (x *UpdateDeviceRequest) Reset() {
 	*x = UpdateDeviceRequest{}
-	mi := &file_hoptrace_v1_device_proto_msgTypes[5]
+	mi := &file_hoptrace_v1_device_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -605,7 +813,7 @@ func (x *UpdateDeviceRequest) String() string {
 func (*UpdateDeviceRequest) ProtoMessage() {}
 
 func (x *UpdateDeviceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hoptrace_v1_device_proto_msgTypes[5]
+	mi := &file_hoptrace_v1_device_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -618,7 +826,7 @@ func (x *UpdateDeviceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateDeviceRequest.ProtoReflect.Descriptor instead.
 func (*UpdateDeviceRequest) Descriptor() ([]byte, []int) {
-	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{5}
+	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *UpdateDeviceRequest) GetId() int64 {
@@ -672,7 +880,7 @@ type DeleteDeviceRequest struct {
 
 func (x *DeleteDeviceRequest) Reset() {
 	*x = DeleteDeviceRequest{}
-	mi := &file_hoptrace_v1_device_proto_msgTypes[6]
+	mi := &file_hoptrace_v1_device_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -684,7 +892,7 @@ func (x *DeleteDeviceRequest) String() string {
 func (*DeleteDeviceRequest) ProtoMessage() {}
 
 func (x *DeleteDeviceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hoptrace_v1_device_proto_msgTypes[6]
+	mi := &file_hoptrace_v1_device_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -697,7 +905,7 @@ func (x *DeleteDeviceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteDeviceRequest.ProtoReflect.Descriptor instead.
 func (*DeleteDeviceRequest) Descriptor() ([]byte, []int) {
-	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{6}
+	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *DeleteDeviceRequest) GetId() int64 {
@@ -716,7 +924,7 @@ type PollDeviceRequest struct {
 
 func (x *PollDeviceRequest) Reset() {
 	*x = PollDeviceRequest{}
-	mi := &file_hoptrace_v1_device_proto_msgTypes[7]
+	mi := &file_hoptrace_v1_device_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -728,7 +936,7 @@ func (x *PollDeviceRequest) String() string {
 func (*PollDeviceRequest) ProtoMessage() {}
 
 func (x *PollDeviceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hoptrace_v1_device_proto_msgTypes[7]
+	mi := &file_hoptrace_v1_device_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -741,7 +949,7 @@ func (x *PollDeviceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PollDeviceRequest.ProtoReflect.Descriptor instead.
 func (*PollDeviceRequest) Descriptor() ([]byte, []int) {
-	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{7}
+	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *PollDeviceRequest) GetId() int64 {
@@ -778,7 +986,7 @@ type Interface struct {
 
 func (x *Interface) Reset() {
 	*x = Interface{}
-	mi := &file_hoptrace_v1_device_proto_msgTypes[8]
+	mi := &file_hoptrace_v1_device_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -790,7 +998,7 @@ func (x *Interface) String() string {
 func (*Interface) ProtoMessage() {}
 
 func (x *Interface) ProtoReflect() protoreflect.Message {
-	mi := &file_hoptrace_v1_device_proto_msgTypes[8]
+	mi := &file_hoptrace_v1_device_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -803,7 +1011,7 @@ func (x *Interface) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Interface.ProtoReflect.Descriptor instead.
 func (*Interface) Descriptor() ([]byte, []int) {
-	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{8}
+	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Interface) GetId() int64 {
@@ -948,7 +1156,7 @@ type ListInterfacesRequest struct {
 
 func (x *ListInterfacesRequest) Reset() {
 	*x = ListInterfacesRequest{}
-	mi := &file_hoptrace_v1_device_proto_msgTypes[9]
+	mi := &file_hoptrace_v1_device_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -960,7 +1168,7 @@ func (x *ListInterfacesRequest) String() string {
 func (*ListInterfacesRequest) ProtoMessage() {}
 
 func (x *ListInterfacesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hoptrace_v1_device_proto_msgTypes[9]
+	mi := &file_hoptrace_v1_device_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -973,7 +1181,7 @@ func (x *ListInterfacesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListInterfacesRequest.ProtoReflect.Descriptor instead.
 func (*ListInterfacesRequest) Descriptor() ([]byte, []int) {
-	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{9}
+	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ListInterfacesRequest) GetDeviceId() int64 {
@@ -992,7 +1200,7 @@ type ListInterfacesReply struct {
 
 func (x *ListInterfacesReply) Reset() {
 	*x = ListInterfacesReply{}
-	mi := &file_hoptrace_v1_device_proto_msgTypes[10]
+	mi := &file_hoptrace_v1_device_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1004,7 +1212,7 @@ func (x *ListInterfacesReply) String() string {
 func (*ListInterfacesReply) ProtoMessage() {}
 
 func (x *ListInterfacesReply) ProtoReflect() protoreflect.Message {
-	mi := &file_hoptrace_v1_device_proto_msgTypes[10]
+	mi := &file_hoptrace_v1_device_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1017,7 +1225,7 @@ func (x *ListInterfacesReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListInterfacesReply.ProtoReflect.Descriptor instead.
 func (*ListInterfacesReply) Descriptor() ([]byte, []int) {
-	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{10}
+	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ListInterfacesReply) GetItems() []*Interface {
@@ -1038,7 +1246,7 @@ type ListInterfaceMetricsRequest struct {
 
 func (x *ListInterfaceMetricsRequest) Reset() {
 	*x = ListInterfaceMetricsRequest{}
-	mi := &file_hoptrace_v1_device_proto_msgTypes[11]
+	mi := &file_hoptrace_v1_device_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1050,7 +1258,7 @@ func (x *ListInterfaceMetricsRequest) String() string {
 func (*ListInterfaceMetricsRequest) ProtoMessage() {}
 
 func (x *ListInterfaceMetricsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hoptrace_v1_device_proto_msgTypes[11]
+	mi := &file_hoptrace_v1_device_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1063,7 +1271,7 @@ func (x *ListInterfaceMetricsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListInterfaceMetricsRequest.ProtoReflect.Descriptor instead.
 func (*ListInterfaceMetricsRequest) Descriptor() ([]byte, []int) {
-	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{11}
+	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ListInterfaceMetricsRequest) GetDeviceId() int64 {
@@ -1101,7 +1309,7 @@ type InterfaceMetricPoint struct {
 
 func (x *InterfaceMetricPoint) Reset() {
 	*x = InterfaceMetricPoint{}
-	mi := &file_hoptrace_v1_device_proto_msgTypes[12]
+	mi := &file_hoptrace_v1_device_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1113,7 +1321,7 @@ func (x *InterfaceMetricPoint) String() string {
 func (*InterfaceMetricPoint) ProtoMessage() {}
 
 func (x *InterfaceMetricPoint) ProtoReflect() protoreflect.Message {
-	mi := &file_hoptrace_v1_device_proto_msgTypes[12]
+	mi := &file_hoptrace_v1_device_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1126,7 +1334,7 @@ func (x *InterfaceMetricPoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InterfaceMetricPoint.ProtoReflect.Descriptor instead.
 func (*InterfaceMetricPoint) Descriptor() ([]byte, []int) {
-	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{12}
+	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *InterfaceMetricPoint) GetAt() int64 {
@@ -1180,7 +1388,7 @@ type ListInterfaceMetricsReply struct {
 
 func (x *ListInterfaceMetricsReply) Reset() {
 	*x = ListInterfaceMetricsReply{}
-	mi := &file_hoptrace_v1_device_proto_msgTypes[13]
+	mi := &file_hoptrace_v1_device_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1192,7 +1400,7 @@ func (x *ListInterfaceMetricsReply) String() string {
 func (*ListInterfaceMetricsReply) ProtoMessage() {}
 
 func (x *ListInterfaceMetricsReply) ProtoReflect() protoreflect.Message {
-	mi := &file_hoptrace_v1_device_proto_msgTypes[13]
+	mi := &file_hoptrace_v1_device_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1205,7 +1413,7 @@ func (x *ListInterfaceMetricsReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListInterfaceMetricsReply.ProtoReflect.Descriptor instead.
 func (*ListInterfaceMetricsReply) Descriptor() ([]byte, []int) {
-	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{13}
+	return file_hoptrace_v1_device_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ListInterfaceMetricsReply) GetItems() []*InterfaceMetricPoint {
@@ -1219,7 +1427,22 @@ var File_hoptrace_v1_device_proto protoreflect.FileDescriptor
 
 const file_hoptrace_v1_device_proto_rawDesc = "" +
 	"\n" +
-	"\x18hoptrace/v1/device.proto\x12\vhoptrace.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1bgoogle/protobuf/empty.proto\"\xf7\x06\n" +
+	"\x18hoptrace/v1/device.proto\x12\vhoptrace.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1bgoogle/protobuf/empty.proto\"\x90\x02\n" +
+	"\vDeviceBoard\x12\x12\n" +
+	"\x04slot\x18\x01 \x01(\x05R\x04slot\x12\x18\n" +
+	"\asubslot\x18\x02 \x01(\x05R\asubslot\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12\x16\n" +
+	"\x06prefix\x18\x04 \x01(\tR\x06prefix\x12\x1d\n" +
+	"\n" +
+	"port_count\x18\x05 \x01(\x05R\tportCount\x12\x1d\n" +
+	"\n" +
+	"start_port\x18\x06 \x01(\x05R\tstartPort\x12#\n" +
+	"\ruplink_prefix\x18\a \x01(\tR\fuplinkPrefix\x12!\n" +
+	"\fuplink_count\x18\b \x01(\x05R\vuplinkCount\x12!\n" +
+	"\fuplink_start\x18\t \x01(\x05R\vuplinkStart\"[\n" +
+	"\x17SaveDeviceBoardsRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\x120\n" +
+	"\x06boards\x18\x02 \x03(\v2\x18.hoptrace.v1.DeviceBoardR\x06boards\"\xa5\b\n" +
 	"\x06Device\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x17\n" +
@@ -1258,7 +1481,13 @@ const file_hoptrace_v1_device_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\x1d \x01(\x03R\tcreatedAt\x12'\n" +
 	"\x0finterface_count\x18\x1e \x01(\x05R\x0einterfaceCount\x12%\n" +
-	"\x0eendpoint_count\x18\x1f \x01(\x05R\rendpointCount\"\xb7\x01\n" +
+	"\x0eendpoint_count\x18\x1f \x01(\x05R\rendpointCount\x12\x17\n" +
+	"\arack_id\x18  \x01(\x03R\x06rackId\x12 \n" +
+	"\frack_u_start\x18! \x01(\x05R\n" +
+	"rackUStart\x12\"\n" +
+	"\rrack_u_height\x18\" \x01(\x05R\vrackUHeight\x12\x1b\n" +
+	"\track_side\x18# \x01(\tR\brackSide\x120\n" +
+	"\x06boards\x18$ \x03(\v2\x18.hoptrace.v1.DeviceBoardR\x06boards\"\xd0\x01\n" +
 	"\x12ListDevicesRequest\x12\x18\n" +
 	"\akeyword\x18\x01 \x01(\tR\akeyword\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12\x16\n" +
@@ -1266,7 +1495,8 @@ const file_hoptrace_v1_device_proto_rawDesc = "" +
 	"\x04role\x18\x04 \x01(\tR\x04role\x12\x12\n" +
 	"\x04page\x18\x05 \x01(\x05R\x04page\x12\x1b\n" +
 	"\tpage_size\x18\x06 \x01(\x05R\bpageSize\x12\x12\n" +
-	"\x04site\x18\a \x01(\tR\x04site\"S\n" +
+	"\x04site\x18\a \x01(\tR\x04site\x12\x17\n" +
+	"\arack_id\x18\b \x01(\x03R\x06rackId\"S\n" +
 	"\x10ListDevicesReply\x12)\n" +
 	"\x05items\x18\x01 \x03(\v2\x13.hoptrace.v1.DeviceR\x05items\x12\x14\n" +
 	"\x05total\x18\x02 \x01(\x03R\x05total\"\"\n" +
@@ -1332,7 +1562,7 @@ const file_hoptrace_v1_device_proto_rawDesc = "" +
 	"\n" +
 	"out_errors\x18\x06 \x01(\x03R\toutErrors\"T\n" +
 	"\x19ListInterfaceMetricsReply\x127\n" +
-	"\x05items\x18\x01 \x03(\v2!.hoptrace.v1.InterfaceMetricPointR\x05items2\xa9\a\n" +
+	"\x05items\x18\x01 \x03(\v2!.hoptrace.v1.InterfaceMetricPointR\x05items2\xa0\b\n" +
 	"\rDeviceService\x12f\n" +
 	"\vListDevices\x12\x1f.hoptrace.v1.ListDevicesRequest\x1a\x1d.hoptrace.v1.ListDevicesReply\"\x17\x82\xd3\xe4\x93\x02\x11\x12\x0f/api/v1/devices\x12]\n" +
 	"\tGetDevice\x12\x1d.hoptrace.v1.GetDeviceRequest\x1a\x13.hoptrace.v1.Device\"\x1c\x82\xd3\xe4\x93\x02\x16\x12\x14/api/v1/devices/{id}\x12a\n" +
@@ -1342,7 +1572,8 @@ const file_hoptrace_v1_device_proto_rawDesc = "" +
 	"\n" +
 	"PollDevice\x12\x1e.hoptrace.v1.PollDeviceRequest\x1a\x13.hoptrace.v1.Device\"$\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/api/v1/devices/{id}/poll\x12\x86\x01\n" +
 	"\x0eListInterfaces\x12\".hoptrace.v1.ListInterfacesRequest\x1a .hoptrace.v1.ListInterfacesReply\".\x82\xd3\xe4\x93\x02(\x12&/api/v1/devices/{device_id}/interfaces\x12\xab\x01\n" +
-	"\x14ListInterfaceMetrics\x12(.hoptrace.v1.ListInterfaceMetricsRequest\x1a&.hoptrace.v1.ListInterfaceMetricsReply\"A\x82\xd3\xe4\x93\x02;\x129/api/v1/devices/{device_id}/interfaces/{if_index}/metricsB\x1dZ\x1bhoptrace/api/hoptrace/v1;v1b\x06proto3"
+	"\x14ListInterfaceMetrics\x12(.hoptrace.v1.ListInterfaceMetricsRequest\x1a&.hoptrace.v1.ListInterfaceMetricsReply\"A\x82\xd3\xe4\x93\x02;\x129/api/v1/devices/{device_id}/interfaces/{if_index}/metrics\x12u\n" +
+	"\x10SaveDeviceBoards\x12$.hoptrace.v1.SaveDeviceBoardsRequest\x1a\x13.hoptrace.v1.Device\"&\x82\xd3\xe4\x93\x02 :\x01*\x1a\x1b/api/v1/devices/{id}/boardsB\x1dZ\x1bhoptrace/api/hoptrace/v1;v1b\x06proto3"
 
 var (
 	file_hoptrace_v1_device_proto_rawDescOnce sync.Once
@@ -1356,49 +1587,55 @@ func file_hoptrace_v1_device_proto_rawDescGZIP() []byte {
 	return file_hoptrace_v1_device_proto_rawDescData
 }
 
-var file_hoptrace_v1_device_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_hoptrace_v1_device_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_hoptrace_v1_device_proto_goTypes = []any{
-	(*Device)(nil),                      // 0: hoptrace.v1.Device
-	(*ListDevicesRequest)(nil),          // 1: hoptrace.v1.ListDevicesRequest
-	(*ListDevicesReply)(nil),            // 2: hoptrace.v1.ListDevicesReply
-	(*GetDeviceRequest)(nil),            // 3: hoptrace.v1.GetDeviceRequest
-	(*CreateDeviceRequest)(nil),         // 4: hoptrace.v1.CreateDeviceRequest
-	(*UpdateDeviceRequest)(nil),         // 5: hoptrace.v1.UpdateDeviceRequest
-	(*DeleteDeviceRequest)(nil),         // 6: hoptrace.v1.DeleteDeviceRequest
-	(*PollDeviceRequest)(nil),           // 7: hoptrace.v1.PollDeviceRequest
-	(*Interface)(nil),                   // 8: hoptrace.v1.Interface
-	(*ListInterfacesRequest)(nil),       // 9: hoptrace.v1.ListInterfacesRequest
-	(*ListInterfacesReply)(nil),         // 10: hoptrace.v1.ListInterfacesReply
-	(*ListInterfaceMetricsRequest)(nil), // 11: hoptrace.v1.ListInterfaceMetricsRequest
-	(*InterfaceMetricPoint)(nil),        // 12: hoptrace.v1.InterfaceMetricPoint
-	(*ListInterfaceMetricsReply)(nil),   // 13: hoptrace.v1.ListInterfaceMetricsReply
-	(*emptypb.Empty)(nil),               // 14: google.protobuf.Empty
+	(*DeviceBoard)(nil),                 // 0: hoptrace.v1.DeviceBoard
+	(*SaveDeviceBoardsRequest)(nil),     // 1: hoptrace.v1.SaveDeviceBoardsRequest
+	(*Device)(nil),                      // 2: hoptrace.v1.Device
+	(*ListDevicesRequest)(nil),          // 3: hoptrace.v1.ListDevicesRequest
+	(*ListDevicesReply)(nil),            // 4: hoptrace.v1.ListDevicesReply
+	(*GetDeviceRequest)(nil),            // 5: hoptrace.v1.GetDeviceRequest
+	(*CreateDeviceRequest)(nil),         // 6: hoptrace.v1.CreateDeviceRequest
+	(*UpdateDeviceRequest)(nil),         // 7: hoptrace.v1.UpdateDeviceRequest
+	(*DeleteDeviceRequest)(nil),         // 8: hoptrace.v1.DeleteDeviceRequest
+	(*PollDeviceRequest)(nil),           // 9: hoptrace.v1.PollDeviceRequest
+	(*Interface)(nil),                   // 10: hoptrace.v1.Interface
+	(*ListInterfacesRequest)(nil),       // 11: hoptrace.v1.ListInterfacesRequest
+	(*ListInterfacesReply)(nil),         // 12: hoptrace.v1.ListInterfacesReply
+	(*ListInterfaceMetricsRequest)(nil), // 13: hoptrace.v1.ListInterfaceMetricsRequest
+	(*InterfaceMetricPoint)(nil),        // 14: hoptrace.v1.InterfaceMetricPoint
+	(*ListInterfaceMetricsReply)(nil),   // 15: hoptrace.v1.ListInterfaceMetricsReply
+	(*emptypb.Empty)(nil),               // 16: google.protobuf.Empty
 }
 var file_hoptrace_v1_device_proto_depIdxs = []int32{
-	0,  // 0: hoptrace.v1.ListDevicesReply.items:type_name -> hoptrace.v1.Device
-	8,  // 1: hoptrace.v1.ListInterfacesReply.items:type_name -> hoptrace.v1.Interface
-	12, // 2: hoptrace.v1.ListInterfaceMetricsReply.items:type_name -> hoptrace.v1.InterfaceMetricPoint
-	1,  // 3: hoptrace.v1.DeviceService.ListDevices:input_type -> hoptrace.v1.ListDevicesRequest
-	3,  // 4: hoptrace.v1.DeviceService.GetDevice:input_type -> hoptrace.v1.GetDeviceRequest
-	4,  // 5: hoptrace.v1.DeviceService.CreateDevice:input_type -> hoptrace.v1.CreateDeviceRequest
-	5,  // 6: hoptrace.v1.DeviceService.UpdateDevice:input_type -> hoptrace.v1.UpdateDeviceRequest
-	6,  // 7: hoptrace.v1.DeviceService.DeleteDevice:input_type -> hoptrace.v1.DeleteDeviceRequest
-	7,  // 8: hoptrace.v1.DeviceService.PollDevice:input_type -> hoptrace.v1.PollDeviceRequest
-	9,  // 9: hoptrace.v1.DeviceService.ListInterfaces:input_type -> hoptrace.v1.ListInterfacesRequest
-	11, // 10: hoptrace.v1.DeviceService.ListInterfaceMetrics:input_type -> hoptrace.v1.ListInterfaceMetricsRequest
-	2,  // 11: hoptrace.v1.DeviceService.ListDevices:output_type -> hoptrace.v1.ListDevicesReply
-	0,  // 12: hoptrace.v1.DeviceService.GetDevice:output_type -> hoptrace.v1.Device
-	0,  // 13: hoptrace.v1.DeviceService.CreateDevice:output_type -> hoptrace.v1.Device
-	0,  // 14: hoptrace.v1.DeviceService.UpdateDevice:output_type -> hoptrace.v1.Device
-	14, // 15: hoptrace.v1.DeviceService.DeleteDevice:output_type -> google.protobuf.Empty
-	0,  // 16: hoptrace.v1.DeviceService.PollDevice:output_type -> hoptrace.v1.Device
-	10, // 17: hoptrace.v1.DeviceService.ListInterfaces:output_type -> hoptrace.v1.ListInterfacesReply
-	13, // 18: hoptrace.v1.DeviceService.ListInterfaceMetrics:output_type -> hoptrace.v1.ListInterfaceMetricsReply
-	11, // [11:19] is the sub-list for method output_type
-	3,  // [3:11] is the sub-list for method input_type
-	3,  // [3:3] is the sub-list for extension type_name
-	3,  // [3:3] is the sub-list for extension extendee
-	0,  // [0:3] is the sub-list for field type_name
+	0,  // 0: hoptrace.v1.SaveDeviceBoardsRequest.boards:type_name -> hoptrace.v1.DeviceBoard
+	0,  // 1: hoptrace.v1.Device.boards:type_name -> hoptrace.v1.DeviceBoard
+	2,  // 2: hoptrace.v1.ListDevicesReply.items:type_name -> hoptrace.v1.Device
+	10, // 3: hoptrace.v1.ListInterfacesReply.items:type_name -> hoptrace.v1.Interface
+	14, // 4: hoptrace.v1.ListInterfaceMetricsReply.items:type_name -> hoptrace.v1.InterfaceMetricPoint
+	3,  // 5: hoptrace.v1.DeviceService.ListDevices:input_type -> hoptrace.v1.ListDevicesRequest
+	5,  // 6: hoptrace.v1.DeviceService.GetDevice:input_type -> hoptrace.v1.GetDeviceRequest
+	6,  // 7: hoptrace.v1.DeviceService.CreateDevice:input_type -> hoptrace.v1.CreateDeviceRequest
+	7,  // 8: hoptrace.v1.DeviceService.UpdateDevice:input_type -> hoptrace.v1.UpdateDeviceRequest
+	8,  // 9: hoptrace.v1.DeviceService.DeleteDevice:input_type -> hoptrace.v1.DeleteDeviceRequest
+	9,  // 10: hoptrace.v1.DeviceService.PollDevice:input_type -> hoptrace.v1.PollDeviceRequest
+	11, // 11: hoptrace.v1.DeviceService.ListInterfaces:input_type -> hoptrace.v1.ListInterfacesRequest
+	13, // 12: hoptrace.v1.DeviceService.ListInterfaceMetrics:input_type -> hoptrace.v1.ListInterfaceMetricsRequest
+	1,  // 13: hoptrace.v1.DeviceService.SaveDeviceBoards:input_type -> hoptrace.v1.SaveDeviceBoardsRequest
+	4,  // 14: hoptrace.v1.DeviceService.ListDevices:output_type -> hoptrace.v1.ListDevicesReply
+	2,  // 15: hoptrace.v1.DeviceService.GetDevice:output_type -> hoptrace.v1.Device
+	2,  // 16: hoptrace.v1.DeviceService.CreateDevice:output_type -> hoptrace.v1.Device
+	2,  // 17: hoptrace.v1.DeviceService.UpdateDevice:output_type -> hoptrace.v1.Device
+	16, // 18: hoptrace.v1.DeviceService.DeleteDevice:output_type -> google.protobuf.Empty
+	2,  // 19: hoptrace.v1.DeviceService.PollDevice:output_type -> hoptrace.v1.Device
+	12, // 20: hoptrace.v1.DeviceService.ListInterfaces:output_type -> hoptrace.v1.ListInterfacesReply
+	15, // 21: hoptrace.v1.DeviceService.ListInterfaceMetrics:output_type -> hoptrace.v1.ListInterfaceMetricsReply
+	2,  // 22: hoptrace.v1.DeviceService.SaveDeviceBoards:output_type -> hoptrace.v1.Device
+	14, // [14:23] is the sub-list for method output_type
+	5,  // [5:14] is the sub-list for method input_type
+	5,  // [5:5] is the sub-list for extension type_name
+	5,  // [5:5] is the sub-list for extension extendee
+	0,  // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_hoptrace_v1_device_proto_init() }
@@ -1412,7 +1649,7 @@ func file_hoptrace_v1_device_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_hoptrace_v1_device_proto_rawDesc), len(file_hoptrace_v1_device_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   14,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

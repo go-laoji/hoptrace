@@ -1,0 +1,155 @@
+syntax = "proto3";
+
+package hoptrace.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+import "hoptrace/v1/device.proto";
+
+option go_package = "hoptrace/api/hoptrace/v1;v1";
+
+// RackService 机柜与设备上架/3D 视图管理
+service RackService {
+  rpc ListRacks(ListRacksRequest) returns (ListRacksReply) {
+    option (google.api.http) = {get: "/api/v1/racks"};
+  }
+  rpc GetRack(GetRackRequest) returns (Rack) {
+    option (google.api.http) = {get: "/api/v1/racks/{id}"};
+  }
+  rpc CreateRack(CreateRackRequest) returns (Rack) {
+    option (google.api.http) = {
+      post: "/api/v1/racks"
+      body: "*"
+    };
+  }
+  rpc UpdateRack(UpdateRackRequest) returns (Rack) {
+    option (google.api.http) = {
+      put: "/api/v1/racks/{id}"
+      body: "*"
+    };
+  }
+  rpc DeleteRack(DeleteRackRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/api/v1/racks/{id}"};
+  }
+  rpc MountDevice(MountDeviceRequest) returns (Device) {
+    option (google.api.http) = {
+      post: "/api/v1/racks/{rack_id}/mount"
+      body: "*"
+    };
+  }
+  rpc UnmountDevice(UnmountDeviceRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/api/v1/racks/{rack_id}/devices/{device_id}"};
+  }
+  rpc GetRackScene(GetRackSceneRequest) returns (RackScene) {
+    option (google.api.http) = {get: "/api/v1/rack-scene"};
+  }
+}
+
+message Rack {
+  int64 id = 1;
+  int64 site_id = 2;
+  string site_name = 3;
+  string name = 4;
+  string code = 5;
+  int32 row = 6;
+  int32 col = 7;
+  int32 u_height = 8;
+  int32 width_mm = 9;
+  int32 depth_mm = 10;
+  int32 max_power_w = 11;
+  string status = 12; // normal / warning / offline
+  string description = 13;
+  int32 used_u = 14;
+  int32 free_u = 15;
+  int32 device_count = 16;
+  int32 online_device_count = 17;
+  int64 created_at = 18;
+}
+
+message ListRacksRequest {
+  int64 site_id = 1;
+  string keyword = 2;
+  string status = 3;
+}
+
+message ListRacksReply {
+  repeated Rack items = 1;
+}
+
+message GetRackRequest {
+  int64 id = 1;
+}
+
+message CreateRackRequest {
+  int64 site_id = 1;
+  string name = 2;
+  string code = 3;
+  int32 row = 4;
+  int32 col = 5;
+  int32 u_height = 6;
+  int32 width_mm = 7;
+  int32 depth_mm = 8;
+  int32 max_power_w = 9;
+  string status = 10;
+  string description = 11;
+}
+
+message UpdateRackRequest {
+  int64 id = 1;
+  int64 site_id = 2;
+  string name = 3;
+  string code = 4;
+  int32 row = 5;
+  int32 col = 6;
+  int32 u_height = 7;
+  int32 width_mm = 8;
+  int32 depth_mm = 9;
+  int32 max_power_w = 10;
+  string status = 11;
+  string description = 12;
+}
+
+message DeleteRackRequest {
+  int64 id = 1;
+}
+
+message MountDeviceRequest {
+  int64 rack_id = 1;
+  int64 device_id = 2;
+  int32 u_start = 3;
+  int32 u_height = 4;
+  string side = 5; // front / rear
+}
+
+message UnmountDeviceRequest {
+  int64 rack_id = 1;
+  int64 device_id = 2;
+}
+
+message RackLink {
+  int64 id = 1;
+  string key = 2;
+  int64 a_device_id = 3;
+  string a_device_name = 4;
+  int64 a_rack_id = 5;
+  string a_if_name = 6;
+  int64 b_device_id = 7;
+  string b_device_name = 8;
+  int64 b_rack_id = 9;
+  string b_if_name = 10;
+  string kind = 11;
+  string status = 12; // up / down / stale
+  repeated string members = 13;
+}
+
+message GetRackSceneRequest {
+  int64 site_id = 1;
+  int64 rack_id = 2;
+}
+
+message RackScene {
+  repeated Rack racks = 1;
+  repeated Device devices = 2;
+  repeated RackLink links = 3;
+  repeated Interface interfaces = 4;
+}

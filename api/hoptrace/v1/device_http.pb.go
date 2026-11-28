@@ -25,6 +25,7 @@ const OperationDeviceServiceListDevices = "/hoptrace.v1.DeviceService/ListDevice
 const OperationDeviceServiceListInterfaceMetrics = "/hoptrace.v1.DeviceService/ListInterfaceMetrics"
 const OperationDeviceServiceListInterfaces = "/hoptrace.v1.DeviceService/ListInterfaces"
 const OperationDeviceServicePollDevice = "/hoptrace.v1.DeviceService/PollDevice"
+const OperationDeviceServiceSaveDeviceBoards = "/hoptrace.v1.DeviceService/SaveDeviceBoards"
 const OperationDeviceServiceUpdateDevice = "/hoptrace.v1.DeviceService/UpdateDevice"
 
 type DeviceServiceHTTPServer interface {
@@ -35,6 +36,7 @@ type DeviceServiceHTTPServer interface {
 	ListInterfaceMetrics(context.Context, *ListInterfaceMetricsRequest) (*ListInterfaceMetricsReply, error)
 	ListInterfaces(context.Context, *ListInterfacesRequest) (*ListInterfacesReply, error)
 	PollDevice(context.Context, *PollDeviceRequest) (*Device, error)
+	SaveDeviceBoards(context.Context, *SaveDeviceBoardsRequest) (*Device, error)
 	UpdateDevice(context.Context, *UpdateDeviceRequest) (*Device, error)
 }
 
@@ -48,6 +50,7 @@ func RegisterDeviceServiceHTTPServer(s *http.Server, srv DeviceServiceHTTPServer
 	r.Handle("POST", "/api/v1/devices/{id}/poll", _DeviceService_PollDevice0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/devices/{device_id}/interfaces", _DeviceService_ListInterfaces0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/v1/devices/{device_id}/interfaces/{if_index}/metrics", _DeviceService_ListInterfaceMetrics0_HTTP_Handler(srv))
+	r.Handle("PUT", "/api/v1/devices/{id}/boards", _DeviceService_SaveDeviceBoards0_HTTP_Handler(srv))
 }
 
 func _DeviceService_ListDevices0_HTTP_Handler(srv DeviceServiceHTTPServer) func(ctx http.Context) error {
@@ -220,6 +223,28 @@ func _DeviceService_ListInterfaceMetrics0_HTTP_Handler(srv DeviceServiceHTTPServ
 	}
 }
 
+func _DeviceService_SaveDeviceBoards0_HTTP_Handler(srv DeviceServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in SaveDeviceBoardsRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationDeviceServiceSaveDeviceBoards)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.SaveDeviceBoards(ctx, req.(*SaveDeviceBoardsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*Device)
+		return ctx.Result(200, reply)
+	}
+}
+
 type DeviceServiceHTTPClient interface {
 	CreateDevice(ctx context.Context, req *CreateDeviceRequest, opts ...http.CallOption) (rsp *Device, err error)
 	DeleteDevice(ctx context.Context, req *DeleteDeviceRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
@@ -228,6 +253,7 @@ type DeviceServiceHTTPClient interface {
 	ListInterfaceMetrics(ctx context.Context, req *ListInterfaceMetricsRequest, opts ...http.CallOption) (rsp *ListInterfaceMetricsReply, err error)
 	ListInterfaces(ctx context.Context, req *ListInterfacesRequest, opts ...http.CallOption) (rsp *ListInterfacesReply, err error)
 	PollDevice(ctx context.Context, req *PollDeviceRequest, opts ...http.CallOption) (rsp *Device, err error)
+	SaveDeviceBoards(ctx context.Context, req *SaveDeviceBoardsRequest, opts ...http.CallOption) (rsp *Device, err error)
 	UpdateDevice(ctx context.Context, req *UpdateDeviceRequest, opts ...http.CallOption) (rsp *Device, err error)
 }
 
@@ -347,6 +373,23 @@ func (c *DeviceServiceHTTPClientImpl) PollDevice(ctx context.Context, in *PollDe
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *DeviceServiceHTTPClientImpl) SaveDeviceBoards(ctx context.Context, in *SaveDeviceBoardsRequest, opts ...http.CallOption) (*Device, error) {
+	var out Device
+	pattern := "/api/v1/devices/{id}/boards"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationDeviceServiceSaveDeviceBoards),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "PUT", path, in, &out, opts...)
 	if err != nil {
 		return nil, err
 	}

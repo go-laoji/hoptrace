@@ -1,4 +1,4 @@
-import { ApartmentOutlined, ClusterOutlined, PlusOutlined } from '@ant-design/icons';
+import { ApartmentOutlined, ClusterOutlined, DatabaseOutlined, PlusOutlined } from '@ant-design/icons';
 import {
   type ActionType,
   ModalForm,
@@ -174,6 +174,12 @@ const SitesPage: React.FC = () => {
           onClick={() => history.push(`/topology?site=${encodeURIComponent(r.name)}`)}
         >
           <ApartmentOutlined /> 拓扑
+        </a>,
+        <a
+          key="racks"
+          onClick={() => history.push(`/racks?siteId=${encodeURIComponent(r.id)}`)}
+        >
+          <DatabaseOutlined /> 机柜
         </a>,
         <a key="devs" onClick={() => setManagingSite(r)}>
           <ClusterOutlined /> 设备

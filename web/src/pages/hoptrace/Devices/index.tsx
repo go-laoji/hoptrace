@@ -9,8 +9,9 @@ import {
   ProFormText,
   ProTable,
 } from '@ant-design/pro-components';
-import { Badge, Button, Descriptions, Drawer, message, Popconfirm, Space, Table, Tag } from 'antd';
+import { Badge, Button, Card, Descriptions, Drawer, message, Popconfirm, Space, Table, Tag } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
+import DevicePortPanel from '@/components/DevicePortPanel';
 import {
   type Credential,
   createDevice,
@@ -317,6 +318,17 @@ const DevicesPage: React.FC = () => {
                 </Descriptions.Item>
               )}
             </Descriptions>
+
+            <Card size="small" style={{ marginBottom: 16 }}>
+              <DevicePortPanel
+                device={detail}
+                interfaces={ifaces}
+                onBoardsSaved={(updated) => {
+                  setDetail(updated);
+                  actionRef.current?.reload();
+                }}
+              />
+            </Card>
 
             <Table
               rowKey="id"

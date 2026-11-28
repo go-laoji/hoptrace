@@ -26,6 +26,7 @@ func NewGRPCServer(
 	ipam *service.IpamService,
 	backup *service.BackupService,
 	site *service.SiteService,
+	rack *service.RackService,
 ) *grpc.Server {
 	opts := []grpc.ServerOption{
 		grpc.Middleware(
@@ -55,5 +56,6 @@ func NewGRPCServer(
 	v1.RegisterIpamServiceServer(srv, ipam)
 	v1.RegisterBackupServiceServer(srv, backup)
 	v1.RegisterSiteServiceServer(srv, site)
+	v1.RegisterRackServiceServer(srv, rack)
 	return srv
 }

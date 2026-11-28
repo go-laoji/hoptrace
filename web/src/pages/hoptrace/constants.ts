@@ -7,6 +7,12 @@ export const SITE_TYPE_META: Record<string, { label: string; color: string }> = 
   campus: { label: '园区', color: 'green' },
 };
 
+export const RACK_STATUS_META: Record<string, { label: string; color: string; badge: 'success' | 'warning' | 'error' }> = {
+  normal: { label: '正常', color: 'green', badge: 'success' },
+  warning: { label: '告警', color: 'orange', badge: 'warning' },
+  offline: { label: '离线', color: 'red', badge: 'error' },
+};
+
 export const ROLE_META: Record<string, { label: string; color: string }> = {
   firewall: { label: '防火墙', color: 'volcano' },
   core: { label: '核心交换机', color: 'purple' },

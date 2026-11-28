@@ -586,6 +586,14 @@ paths:
                   schema:
                     type: integer
                     format: int32
+                - name: site
+                  in: query
+                  schema:
+                    type: string
+                - name: rackId
+                  in: query
+                  schema:
+                    type: string
             responses:
                 "200":
                     description: OK
@@ -712,6 +720,30 @@ paths:
                 "200":
                     description: OK
                     content: {}
+    /api/v1/devices/{id}/boards:
+        put:
+            tags:
+                - DeviceService
+            operationId: DeviceService_SaveDeviceBoards
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.SaveDeviceBoardsRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.Device'
     /api/v1/devices/{id}/poll:
         post:
             tags:
@@ -981,6 +1013,282 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/hoptrace.v1.ListSubnetsReply'
+    /api/v1/rack-scene:
+        get:
+            tags:
+                - RackService
+            operationId: RackService_GetRackScene
+            parameters:
+                - name: siteId
+                  in: query
+                  schema:
+                    type: string
+                - name: rackId
+                  in: query
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.RackScene'
+    /api/v1/racks:
+        get:
+            tags:
+                - RackService
+            operationId: RackService_ListRacks
+            parameters:
+                - name: siteId
+                  in: query
+                  schema:
+                    type: string
+                - name: keyword
+                  in: query
+                  schema:
+                    type: string
+                - name: status
+                  in: query
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.ListRacksReply'
+        post:
+            tags:
+                - RackService
+            operationId: RackService_CreateRack
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.CreateRackRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.Rack'
+    /api/v1/racks/{id}:
+        get:
+            tags:
+                - RackService
+            operationId: RackService_GetRack
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.Rack'
+        put:
+            tags:
+                - RackService
+            operationId: RackService_UpdateRack
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.UpdateRackRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.Rack'
+        delete:
+            tags:
+                - RackService
+            operationId: RackService_DeleteRack
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /api/v1/racks/{rackId}/devices/{deviceId}:
+        delete:
+            tags:
+                - RackService
+            operationId: RackService_UnmountDevice
+            parameters:
+                - name: rackId
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+                - name: deviceId
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /api/v1/racks/{rackId}/mount:
+        post:
+            tags:
+                - RackService
+            operationId: RackService_MountDevice
+            parameters:
+                - name: rackId
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.MountDeviceRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.Device'
+    /api/v1/sites:
+        get:
+            tags:
+                - SiteService
+            operationId: SiteService_ListSites
+            parameters:
+                - name: keyword
+                  in: query
+                  schema:
+                    type: string
+                - name: type
+                  in: query
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.ListSitesReply'
+        post:
+            tags:
+                - SiteService
+            operationId: SiteService_CreateSite
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.CreateSiteRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.Site'
+    /api/v1/sites/{id}:
+        get:
+            tags:
+                - SiteService
+            operationId: SiteService_GetSite
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.Site'
+        put:
+            tags:
+                - SiteService
+            operationId: SiteService_UpdateSite
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.UpdateSiteRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.Site'
+        delete:
+            tags:
+                - SiteService
+            operationId: SiteService_DeleteSite
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /api/v1/sites/{id}/devices:
+        post:
+            tags:
+                - SiteService
+            operationId: SiteService_AssignDevices
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.AssignSiteDevicesRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
     /api/v1/syslogs:
         get:
             tags:
@@ -1215,6 +1523,15 @@ components:
                     type: string
                 autoExecute:
                     type: boolean
+        hoptrace.v1.AssignSiteDevicesRequest:
+            type: object
+            properties:
+                id:
+                    type: string
+                deviceIds:
+                    type: array
+                    items:
+                        type: string
         hoptrace.v1.BatchImportEndpointsReply:
             type: object
             properties:
@@ -1356,6 +1673,56 @@ components:
                 site:
                     type: string
                 location:
+                    type: string
+        hoptrace.v1.CreateRackRequest:
+            type: object
+            properties:
+                siteId:
+                    type: string
+                name:
+                    type: string
+                code:
+                    type: string
+                row:
+                    type: integer
+                    format: int32
+                col:
+                    type: integer
+                    format: int32
+                uHeight:
+                    type: integer
+                    format: int32
+                widthMm:
+                    type: integer
+                    format: int32
+                depthMm:
+                    type: integer
+                    format: int32
+                maxPowerW:
+                    type: integer
+                    format: int32
+                status:
+                    type: string
+                description:
+                    type: string
+        hoptrace.v1.CreateSiteRequest:
+            type: object
+            properties:
+                name:
+                    type: string
+                code:
+                    type: string
+                type:
+                    type: string
+                address:
+                    type: string
+                contact:
+                    type: string
+                cidrs:
+                    type: array
+                    items:
+                        type: string
+                description:
                     type: string
         hoptrace.v1.CreateUserRequest:
             type: object
@@ -1510,6 +1877,47 @@ components:
                     type: integer
                     format: int32
                 endpointCount:
+                    type: integer
+                    format: int32
+                rackId:
+                    type: string
+                rackUStart:
+                    type: integer
+                    format: int32
+                rackUHeight:
+                    type: integer
+                    format: int32
+                rackSide:
+                    type: string
+                boards:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.DeviceBoard'
+        hoptrace.v1.DeviceBoard:
+            type: object
+            properties:
+                slot:
+                    type: integer
+                    format: int32
+                subslot:
+                    type: integer
+                    format: int32
+                name:
+                    type: string
+                prefix:
+                    type: string
+                portCount:
+                    type: integer
+                    format: int32
+                startPort:
+                    type: integer
+                    format: int32
+                uplinkPrefix:
+                    type: string
+                uplinkCount:
+                    type: integer
+                    format: int32
+                uplinkStart:
                     type: integer
                     format: int32
         hoptrace.v1.DiffBackupsReply:
@@ -1894,6 +2302,20 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/hoptrace.v1.DiscoveryJob'
+        hoptrace.v1.ListRacksReply:
+            type: object
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.Rack'
+        hoptrace.v1.ListSitesReply:
+            type: object
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.Site'
         hoptrace.v1.ListSubnetsReply:
             type: object
             properties:
@@ -1939,6 +2361,21 @@ components:
                 username:
                     type: string
                 password:
+                    type: string
+        hoptrace.v1.MountDeviceRequest:
+            type: object
+            properties:
+                rackId:
+                    type: string
+                deviceId:
+                    type: string
+                uStart:
+                    type: integer
+                    format: int32
+                uHeight:
+                    type: integer
+                    format: int32
+                side:
                     type: string
         hoptrace.v1.NetworkAnomaly:
             type: object
@@ -1993,6 +2430,105 @@ components:
             properties:
                 id:
                     type: string
+        hoptrace.v1.Rack:
+            type: object
+            properties:
+                id:
+                    type: string
+                siteId:
+                    type: string
+                siteName:
+                    type: string
+                name:
+                    type: string
+                code:
+                    type: string
+                row:
+                    type: integer
+                    format: int32
+                col:
+                    type: integer
+                    format: int32
+                uHeight:
+                    type: integer
+                    format: int32
+                widthMm:
+                    type: integer
+                    format: int32
+                depthMm:
+                    type: integer
+                    format: int32
+                maxPowerW:
+                    type: integer
+                    format: int32
+                status:
+                    type: string
+                description:
+                    type: string
+                usedU:
+                    type: integer
+                    format: int32
+                freeU:
+                    type: integer
+                    format: int32
+                deviceCount:
+                    type: integer
+                    format: int32
+                onlineDeviceCount:
+                    type: integer
+                    format: int32
+                createdAt:
+                    type: string
+        hoptrace.v1.RackLink:
+            type: object
+            properties:
+                id:
+                    type: string
+                key:
+                    type: string
+                aDeviceId:
+                    type: string
+                aDeviceName:
+                    type: string
+                aRackId:
+                    type: string
+                aIfName:
+                    type: string
+                bDeviceId:
+                    type: string
+                bDeviceName:
+                    type: string
+                bRackId:
+                    type: string
+                bIfName:
+                    type: string
+                kind:
+                    type: string
+                status:
+                    type: string
+                members:
+                    type: array
+                    items:
+                        type: string
+        hoptrace.v1.RackScene:
+            type: object
+            properties:
+                racks:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.Rack'
+                devices:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.Device'
+                links:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.RackLink'
+                interfaces:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.Interface'
         hoptrace.v1.RejectControlActionRequest:
             type: object
             properties:
@@ -2058,6 +2594,15 @@ components:
                 port:
                     type: integer
                     format: int32
+        hoptrace.v1.SaveDeviceBoardsRequest:
+            type: object
+            properties:
+                id:
+                    type: string
+                boards:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.DeviceBoard'
         hoptrace.v1.SaveLayoutRequest:
             type: object
             properties:
@@ -2082,6 +2627,38 @@ components:
                     type: integer
                     format: int32
                 nacWebhookUrl:
+                    type: string
+        hoptrace.v1.Site:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                code:
+                    type: string
+                type:
+                    type: string
+                address:
+                    type: string
+                contact:
+                    type: string
+                cidrs:
+                    type: array
+                    items:
+                        type: string
+                description:
+                    type: string
+                deviceCount:
+                    type: integer
+                    format: int32
+                onlineDeviceCount:
+                    type: integer
+                    format: int32
+                endpointCount:
+                    type: integer
+                    format: int32
+                createdAt:
                     type: string
         hoptrace.v1.StartDiscoveryRequest:
             type: object
@@ -2303,6 +2880,60 @@ components:
                     type: string
                 remark:
                     type: string
+        hoptrace.v1.UpdateRackRequest:
+            type: object
+            properties:
+                id:
+                    type: string
+                siteId:
+                    type: string
+                name:
+                    type: string
+                code:
+                    type: string
+                row:
+                    type: integer
+                    format: int32
+                col:
+                    type: integer
+                    format: int32
+                uHeight:
+                    type: integer
+                    format: int32
+                widthMm:
+                    type: integer
+                    format: int32
+                depthMm:
+                    type: integer
+                    format: int32
+                maxPowerW:
+                    type: integer
+                    format: int32
+                status:
+                    type: string
+                description:
+                    type: string
+        hoptrace.v1.UpdateSiteRequest:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                code:
+                    type: string
+                type:
+                    type: string
+                address:
+                    type: string
+                contact:
+                    type: string
+                cidrs:
+                    type: array
+                    items:
+                        type: string
+                description:
+                    type: string
         hoptrace.v1.User:
             type: object
             properties:
@@ -2357,5 +2988,9 @@ tags:
       description: EndpointService 终端管理
     - name: IpamService
       description: IpamService IP 地址管理与异常检测(IP 冲突 / 私接小交换机 / MAC 多口漂移)
+    - name: RackService
+      description: RackService 机柜与设备上架/3D 视图管理
+    - name: SiteService
+      description: SiteService 机房/办公区管理
     - name: TopologyService
       description: TopologyService 拓扑查询

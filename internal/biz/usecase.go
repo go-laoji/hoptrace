@@ -234,6 +234,41 @@ func (uc *DeviceUsecase) InterfaceMetrics(ctx context.Context, deviceID uint, if
 	return uc.repo.ListInterfaceMetrics(ctx, deviceID, ifIndex, limit)
 }
 
+// SaveBoards 保存设备的背板/板卡端口布局配置。
+func (uc *DeviceUsecase) SaveBoards(ctx context.Context, id uint, boards []DeviceBoard) (*Device, error) {
+	d, err := uc.repo.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	clean := make([]DeviceBoard, 0, len(boards))
+	for _, b := range boards {
+		if b.PortCount <= 0 && b.UplinkCount <= 0 {
+			continue
+		}
+		if strings.TrimSpace(b.Prefix) == "" {
+			b.Prefix = "GigabitEthernet"
+		}
+		if b.StartPort <= 0 {
+			b.StartPort = 1
+		}
+		if b.UplinkCount > 0 {
+			if strings.TrimSpace(b.UplinkPrefix) == "" {
+				b.UplinkPrefix = "XGigabitEthernet"
+			}
+			if b.UplinkStart <= 0 {
+				b.UplinkStart = 1
+			}
+		}
+		b.Name = strings.TrimSpace(b.Name)
+		clean = append(clean, b)
+	}
+	d.Boards = clean
+	if err := uc.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+	return uc.repo.Get(ctx, id)
+}
+
 // ---------- 采集编排 ----------
 
 // PollUsecase 设备采集编排:单设备采集、到期轮询、拓扑与终端刷新。

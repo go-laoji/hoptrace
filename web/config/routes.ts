@@ -23,6 +23,12 @@ export default [
     component: './hoptrace/Sites',
   },
   {
+    path: '/racks',
+    name: '机柜与 3D 视图',
+    icon: 'DatabaseOutlined',
+    component: './hoptrace/Racks',
+  },
+  {
     path: '/devices',
     name: '网络设备',
     icon: 'ClusterOutlined',

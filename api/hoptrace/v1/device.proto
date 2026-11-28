@@ -42,6 +42,29 @@ service DeviceService {
   rpc ListInterfaceMetrics(ListInterfaceMetricsRequest) returns (ListInterfaceMetricsReply) {
     option (google.api.http) = {get: "/api/v1/devices/{device_id}/interfaces/{if_index}/metrics"};
   }
+  rpc SaveDeviceBoards(SaveDeviceBoardsRequest) returns (Device) {
+    option (google.api.http) = {
+      put: "/api/v1/devices/{id}/boards"
+      body: "*"
+    };
+  }
+}
+
+message DeviceBoard {
+  int32 slot = 1;
+  int32 subslot = 2;
+  string name = 3;
+  string prefix = 4; // GigabitEthernet / XGigabitEthernet / Ten-GigabitEthernet / 10GE / 40GE / Eth
+  int32 port_count = 5;
+  int32 start_port = 6;
+  string uplink_prefix = 7;
+  int32 uplink_count = 8;
+  int32 uplink_start = 9;
+}
+
+message SaveDeviceBoardsRequest {
+  int64 id = 1;
+  repeated DeviceBoard boards = 2;
 }
 
 message Device {
@@ -76,6 +99,11 @@ message Device {
   int64 created_at = 29;
   int32 interface_count = 30;
   int32 endpoint_count = 31;
+  int64 rack_id = 32;
+  int32 rack_u_start = 33;
+  int32 rack_u_height = 34;
+  string rack_side = 35; // front / rear
+  repeated DeviceBoard boards = 36;
 }
 
 message ListDevicesRequest {
@@ -86,6 +114,7 @@ message ListDevicesRequest {
   int32 page = 5;
   int32 page_size = 6;
   string site = 7;
+  int64 rack_id = 8;
 }
 message ListDevicesReply {
   repeated Device items = 1;

@@ -21,6 +21,11 @@ var (
 	ErrSiteInvalid            = errors.BadRequest(v1.ErrorReason_SITE_INVALID_ARGUMENT.String(), "invalid site argument")
 	ErrSiteAlreadyExists      = errors.Conflict(v1.ErrorReason_SITE_ALREADY_EXISTS.String(), "site name already exists")
 	ErrSiteInUse              = errors.Conflict(v1.ErrorReason_SITE_IN_USE.String(), "site still has assigned devices")
+	ErrRackNotFound           = errors.NotFound(v1.ErrorReason_RACK_NOT_FOUND.String(), "rack not found")
+	ErrRackInvalid            = errors.BadRequest(v1.ErrorReason_RACK_INVALID_ARGUMENT.String(), "invalid rack argument")
+	ErrRackAlreadyExists      = errors.Conflict(v1.ErrorReason_RACK_ALREADY_EXISTS.String(), "rack name or code already exists")
+	ErrRackInUse              = errors.Conflict(v1.ErrorReason_RACK_IN_USE.String(), "rack still has mounted devices")
+	ErrRackUConflict          = errors.Conflict(v1.ErrorReason_RACK_U_CONFLICT.String(), "rack U position conflict")
 )
 
 // ErrCollectFailed 采集失败(设备不可达、凭据错误等)。

@@ -25,6 +25,7 @@ func (s *DeviceService) ListDevices(ctx context.Context, req *v1.ListDevicesRequ
 		Family:  req.GetFamily(),
 		Role:    req.GetRole(),
 		Site:    req.GetSite(),
+		RackID:  uint(req.GetRackId()),
 	}, int(req.GetPage()), int(req.GetPageSize()))
 	if err != nil {
 		return nil, err
@@ -90,29 +91,33 @@ func (s *DeviceService) ListInterfaces(ctx context.Context, req *v1.ListInterfac
 	}
 	reply := &v1.ListInterfacesReply{Items: make([]*v1.Interface, 0, len(items))}
 	for _, it := range items {
-		reply.Items = append(reply.Items, &v1.Interface{
-			Id:          int64(it.ID),
-			DeviceId:    int64(it.DeviceID),
-			IfIndex:     int32(it.IfIndex),
-			Name:        it.Name,
-			Descr:       it.Descr,
-			Alias:       it.Alias,
-			SpeedMbps:   it.SpeedMbps,
-			AdminStatus: it.AdminStatus,
-			OperStatus:  it.OperStatus,
-			Mac:         it.MAC,
-			Kind:        it.Kind,
-			AggIfIndex:  int32(it.AggIfIndex),
-			MacCount:       int32(it.MACCount),
-			Neighbor:       it.Neighbor,
-			InBps:          it.InBps,
-			OutBps:         it.OutBps,
-			UtilizationPct: it.UtilizationPct,
-			InErrors:       it.InErrors,
-			OutErrors:      it.OutErrors,
-		})
+		reply.Items = append(reply.Items, toProtoInterface(it))
 	}
 	return reply, nil
+}
+
+func toProtoInterface(it *biz.Interface) *v1.Interface {
+	return &v1.Interface{
+		Id:             int64(it.ID),
+		DeviceId:       int64(it.DeviceID),
+		IfIndex:        int32(it.IfIndex),
+		Name:           it.Name,
+		Descr:          it.Descr,
+		Alias:          it.Alias,
+		SpeedMbps:      it.SpeedMbps,
+		AdminStatus:    it.AdminStatus,
+		OperStatus:     it.OperStatus,
+		Mac:            it.MAC,
+		Kind:           it.Kind,
+		AggIfIndex:     int32(it.AggIfIndex),
+		MacCount:       int32(it.MACCount),
+		Neighbor:       it.Neighbor,
+		InBps:          it.InBps,
+		OutBps:         it.OutBps,
+		UtilizationPct: it.UtilizationPct,
+		InErrors:       it.InErrors,
+		OutErrors:      it.OutErrors,
+	}
 }
 
 func (s *DeviceService) ListInterfaceMetrics(ctx context.Context, req *v1.ListInterfaceMetricsRequest) (*v1.ListInterfaceMetricsReply, error) {
@@ -130,10 +135,46 @@ func (s *DeviceService) ListInterfaceMetrics(ctx context.Context, req *v1.ListIn
 	return reply, nil
 }
 
+func (s *DeviceService) SaveDeviceBoards(ctx context.Context, req *v1.SaveDeviceBoardsRequest) (*v1.Device, error) {
+	boards := make([]biz.DeviceBoard, 0, len(req.GetBoards()))
+	for _, b := range req.GetBoards() {
+		boards = append(boards, biz.DeviceBoard{
+			Slot:         int(b.GetSlot()),
+			Subslot:      int(b.GetSubslot()),
+			Name:         b.GetName(),
+			Prefix:       b.GetPrefix(),
+			PortCount:    int(b.GetPortCount()),
+			StartPort:    int(b.GetStartPort()),
+			UplinkPrefix: b.GetUplinkPrefix(),
+			UplinkCount:  int(b.GetUplinkCount()),
+			UplinkStart:  int(b.GetUplinkStart()),
+		})
+	}
+	d, err := s.uc.SaveBoards(ctx, uint(req.GetId()), boards)
+	if err != nil {
+		return nil, err
+	}
+	return toProtoDevice(d), nil
+}
+
 func toProtoDevice(d *biz.Device) *v1.Device {
 	var lastPoll int64
 	if d.LastPollAt != nil {
 		lastPoll = d.LastPollAt.Unix()
+	}
+	protoBoards := make([]*v1.DeviceBoard, 0, len(d.Boards))
+	for _, b := range d.Boards {
+		protoBoards = append(protoBoards, &v1.DeviceBoard{
+			Slot:         int32(b.Slot),
+			Subslot:      int32(b.Subslot),
+			Name:         b.Name,
+			Prefix:       b.Prefix,
+			PortCount:    int32(b.PortCount),
+			StartPort:    int32(b.StartPort),
+			UplinkPrefix: b.UplinkPrefix,
+			UplinkCount:  int32(b.UplinkCount),
+			UplinkStart:  int32(b.UplinkStart),
+		})
 	}
 	return &v1.Device{
 		Id:             int64(d.ID),
@@ -167,5 +208,10 @@ func toProtoDevice(d *biz.Device) *v1.Device {
 		CreatedAt:      d.CreatedAt.Unix(),
 		InterfaceCount: int32(d.InterfaceCount),
 		EndpointCount:  int32(d.EndpointCount),
+		RackId:         int64(d.RackID),
+		RackUStart:     int32(d.RackUStart),
+		RackUHeight:    int32(d.RackUHeight),
+		RackSide:       d.RackSide,
+		Boards:         protoBoards,
 	}
 }

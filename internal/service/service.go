@@ -16,4 +16,5 @@ var ProviderSet = wire.NewSet(
 	NewIpamService,
 	NewBackupService,
 	NewSiteService,
+	NewRackService,
 )

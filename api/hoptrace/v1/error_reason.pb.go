@@ -49,6 +49,11 @@ const (
 	ErrorReason_SITE_INVALID_ARGUMENT       ErrorReason = 22
 	ErrorReason_SITE_ALREADY_EXISTS         ErrorReason = 23
 	ErrorReason_SITE_IN_USE                 ErrorReason = 24
+	ErrorReason_RACK_NOT_FOUND              ErrorReason = 25
+	ErrorReason_RACK_INVALID_ARGUMENT       ErrorReason = 26
+	ErrorReason_RACK_ALREADY_EXISTS         ErrorReason = 27
+	ErrorReason_RACK_IN_USE                 ErrorReason = 28
+	ErrorReason_RACK_U_CONFLICT             ErrorReason = 29
 )
 
 // Enum value maps for ErrorReason.
@@ -79,6 +84,11 @@ var (
 		22: "SITE_INVALID_ARGUMENT",
 		23: "SITE_ALREADY_EXISTS",
 		24: "SITE_IN_USE",
+		25: "RACK_NOT_FOUND",
+		26: "RACK_INVALID_ARGUMENT",
+		27: "RACK_ALREADY_EXISTS",
+		28: "RACK_IN_USE",
+		29: "RACK_U_CONFLICT",
 	}
 	ErrorReason_value = map[string]int32{
 		"ERROR_REASON_UNSPECIFIED":    0,
@@ -106,6 +116,11 @@ var (
 		"SITE_INVALID_ARGUMENT":       22,
 		"SITE_ALREADY_EXISTS":         23,
 		"SITE_IN_USE":                 24,
+		"RACK_NOT_FOUND":              25,
+		"RACK_INVALID_ARGUMENT":       26,
+		"RACK_ALREADY_EXISTS":         27,
+		"RACK_IN_USE":                 28,
+		"RACK_U_CONFLICT":             29,
 	}
 )
 
@@ -140,7 +155,7 @@ var File_hoptrace_v1_error_reason_proto protoreflect.FileDescriptor
 
 const file_hoptrace_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
-	"\x1ehoptrace/v1/error_reason.proto\x12\vhoptrace.v1*\xf8\x04\n" +
+	"\x1ehoptrace/v1/error_reason.proto\x12\vhoptrace.v1*\xe6\x05\n" +
 	"\vErrorReason\x12\x1c\n" +
 	"\x18ERROR_REASON_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10DEVICE_NOT_FOUND\x10\x01\x12\x1b\n" +
@@ -167,7 +182,12 @@ const file_hoptrace_v1_error_reason_proto_rawDesc = "" +
 	"\x0eSITE_NOT_FOUND\x10\x15\x12\x19\n" +
 	"\x15SITE_INVALID_ARGUMENT\x10\x16\x12\x17\n" +
 	"\x13SITE_ALREADY_EXISTS\x10\x17\x12\x0f\n" +
-	"\vSITE_IN_USE\x10\x18B\x1dZ\x1bhoptrace/api/hoptrace/v1;v1b\x06proto3"
+	"\vSITE_IN_USE\x10\x18\x12\x12\n" +
+	"\x0eRACK_NOT_FOUND\x10\x19\x12\x19\n" +
+	"\x15RACK_INVALID_ARGUMENT\x10\x1a\x12\x17\n" +
+	"\x13RACK_ALREADY_EXISTS\x10\x1b\x12\x0f\n" +
+	"\vRACK_IN_USE\x10\x1c\x12\x13\n" +
+	"\x0fRACK_U_CONFLICT\x10\x1dB\x1dZ\x1bhoptrace/api/hoptrace/v1;v1b\x06proto3"
 
 var (
 	file_hoptrace_v1_error_reason_proto_rawDescOnce sync.Once

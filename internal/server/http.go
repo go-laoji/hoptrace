@@ -33,6 +33,7 @@ func NewHTTPServer(
 	ipam *service.IpamService,
 	backup *service.BackupService,
 	site *service.SiteService,
+	rack *service.RackService,
 ) *http.Server {
 	opts := []http.ServerOption{
 		http.Middleware(
@@ -67,6 +68,7 @@ func NewHTTPServer(
 	v1.RegisterIpamServiceHTTPServer(srv, ipam)
 	v1.RegisterBackupServiceHTTPServer(srv, backup)
 	v1.RegisterSiteServiceHTTPServer(srv, site)
+	v1.RegisterRackServiceHTTPServer(srv, rack)
 
 	// SSE 实时推送(拓扑/Trap 增量变更)
 	srv.Handle("/api/v1/events/stream", sseHandler(bus, authUC))

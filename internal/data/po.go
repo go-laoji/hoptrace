@@ -45,6 +45,42 @@ func (s *StringList) Scan(v any) error {
 	return nil
 }
 
+// BoardList 以 JSON 文本存储的设备板卡列表。
+type BoardList []biz.DeviceBoard
+
+func (b BoardList) Value() (driver.Value, error) {
+	if len(b) == 0 {
+		return "[]", nil
+	}
+	raw, err := json.Marshal([]biz.DeviceBoard(b))
+	return string(raw), err
+}
+
+func (b *BoardList) Scan(v any) error {
+	var raw []byte
+	switch t := v.(type) {
+	case nil:
+		*b = nil
+		return nil
+	case string:
+		raw = []byte(t)
+	case []byte:
+		raw = t
+	default:
+		return fmt.Errorf("BoardList: unsupported type %T", v)
+	}
+	if len(raw) == 0 {
+		*b = nil
+		return nil
+	}
+	var out []biz.DeviceBoard
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return err
+	}
+	*b = out
+	return nil
+}
+
 // ---------- PO 模型(GORM 持久化对象,仅限 data 层使用) ----------
 
 type CredentialPO struct {
@@ -98,6 +134,11 @@ type DevicePO struct {
 	PosX         float64
 	PosY         float64
 	HasPos       bool
+	RackID       uint      `gorm:"index"`
+	RackUStart   int
+	RackUHeight  int
+	RackSide     string    `gorm:"size:16"`
+	Boards       BoardList `gorm:"type:text"`
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 }
@@ -299,7 +340,10 @@ func deviceToPO(d *biz.Device) *DevicePO {
 		IPs: StringList(d.IPs), ChassisMAC: d.ChassisMAC, CPUUsage: d.CPUUsage, MemUsage: d.MemUsage,
 		Temperature: d.Temperature, StackMembers: d.StackMembers, UptimeSecs: d.UptimeSecs,
 		LastPollAt: d.LastPollAt, LastError: d.LastError, FailCount: d.FailCount, ArpCount: d.ArpCount,
-		PosX: d.PosX, PosY: d.PosY, HasPos: d.HasPos, CreatedAt: d.CreatedAt,
+		PosX: d.PosX, PosY: d.PosY, HasPos: d.HasPos,
+		RackID: d.RackID, RackUStart: d.RackUStart, RackUHeight: d.RackUHeight, RackSide: d.RackSide,
+		Boards: BoardList(d.Boards),
+		CreatedAt: d.CreatedAt,
 	}
 }
 
@@ -312,7 +356,10 @@ func deviceToBiz(p *DevicePO) *biz.Device {
 		IPs: []string(p.IPs), ChassisMAC: p.ChassisMAC, CPUUsage: p.CPUUsage, MemUsage: p.MemUsage,
 		Temperature: p.Temperature, StackMembers: p.StackMembers, UptimeSecs: p.UptimeSecs,
 		LastPollAt: p.LastPollAt, LastError: p.LastError, FailCount: p.FailCount, ArpCount: p.ArpCount,
-		PosX: p.PosX, PosY: p.PosY, HasPos: p.HasPos, CreatedAt: p.CreatedAt,
+		PosX: p.PosX, PosY: p.PosY, HasPos: p.HasPos,
+		RackID: p.RackID, RackUStart: p.RackUStart, RackUHeight: p.RackUHeight, RackSide: p.RackSide,
+		Boards: []biz.DeviceBoard(p.Boards),
+		CreatedAt: p.CreatedAt,
 	}
 }
 

@@ -72,6 +72,18 @@ export interface DashboardData {
   recentEvents: EndpointEvent[];
 }
 
+export interface DeviceBoard {
+  slot: number;
+  subslot: number;
+  name: string;
+  prefix: string;
+  portCount: number;
+  startPort: number;
+  uplinkPrefix: string;
+  uplinkCount: number;
+  uplinkStart: number;
+}
+
 export interface Device {
   id: string;
   name: string;
@@ -104,6 +116,11 @@ export interface Device {
   createdAt: string;
   interfaceCount: number;
   endpointCount: number;
+  rackId?: string;
+  rackUStart?: number;
+  rackUHeight?: number;
+  rackSide?: string;
+  boards?: DeviceBoard[];
 }
 
 export interface DeviceInterface {
@@ -545,6 +562,9 @@ export const listInterfaceMetrics = (deviceId: string, ifIndex: number, limit = 
     params: { limit },
   });
 
+export const saveDeviceBoards = (deviceId: string, boards: DeviceBoard[]) =>
+  request<Device>(`/api/v1/devices/${deviceId}/boards`, { method: 'PUT', data: { boards } });
+
 export const batchImportEndpoints = (items: {
   mac: string;
   name?: string;
@@ -743,3 +763,99 @@ export const deleteSite = (id: string) =>
 
 export const assignSiteDevices = (id: string, deviceIds: string[]) =>
   request(`/api/v1/sites/${id}/devices`, { method: 'POST', data: { deviceIds } });
+
+// ---------- 机柜与 3D 可视化管理 ----------
+
+export interface Rack {
+  id: string;
+  siteId: string;
+  siteName: string;
+  name: string;
+  code: string;
+  row: number;
+  col: number;
+  uHeight: number;
+  widthMm: number;
+  depthMm: number;
+  maxPowerW: number;
+  status: 'normal' | 'warning' | 'offline' | string;
+  description: string;
+  usedU: number;
+  freeU: number;
+  deviceCount: number;
+  onlineDeviceCount: number;
+  createdAt: string;
+}
+
+export interface RackLink {
+  id: string;
+  key: string;
+  aDeviceId: string;
+  aDeviceName: string;
+  aRackId: string;
+  aIfName: string;
+  bDeviceId: string;
+  bDeviceName: string;
+  bRackId: string;
+  bIfName: string;
+  kind: string;
+  status: 'up' | 'down' | 'stale' | string;
+  members: string[];
+}
+
+export interface RackScene {
+  racks: Rack[];
+  devices: Device[];
+  links: RackLink[];
+  interfaces?: DeviceInterface[];
+}
+
+export const listRacks = (params?: { siteId?: string; keyword?: string; status?: string }) =>
+  request<{ items: Rack[] }>('/api/v1/racks', { params });
+
+export const getRack = (id: string) => request<Rack>(`/api/v1/racks/${id}`);
+
+export const createRack = (data: {
+  siteId?: string;
+  name: string;
+  code?: string;
+  row?: number;
+  col?: number;
+  uHeight?: number;
+  widthMm?: number;
+  depthMm?: number;
+  maxPowerW?: number;
+  status?: string;
+  description?: string;
+}) => request<Rack>('/api/v1/racks', { method: 'POST', data });
+
+export const updateRack = (
+  id: string,
+  data: {
+    siteId?: string;
+    name: string;
+    code?: string;
+    row?: number;
+    col?: number;
+    uHeight?: number;
+    widthMm?: number;
+    depthMm?: number;
+    maxPowerW?: number;
+    status?: string;
+    description?: string;
+  },
+) => request<Rack>(`/api/v1/racks/${id}`, { method: 'PUT', data });
+
+export const deleteRack = (id: string) =>
+  request(`/api/v1/racks/${id}`, { method: 'DELETE' });
+
+export const mountRackDevice = (
+  rackId: string,
+  data: { deviceId: string; uStart: number; uHeight: number; side?: 'front' | 'rear' },
+) => request<Device>(`/api/v1/racks/${rackId}/mount`, { method: 'POST', data });
+
+export const unmountRackDevice = (rackId: string, deviceId: string) =>
+  request(`/api/v1/racks/${rackId}/devices/${deviceId}`, { method: 'DELETE' });
+
+export const getRackScene = (params?: { siteId?: string; rackId?: string }) =>
+  request<RackScene>('/api/v1/rack-scene', { params });

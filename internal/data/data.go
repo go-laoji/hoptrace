@@ -31,6 +31,7 @@ var ProviderSet = wire.NewSet(
 	NewBackupRepo,
 	NewConfigFetcher,
 	NewSiteRepo,
+	NewRackRepo,
 	NewCollector,
 	NewControlExecutor,
 )
@@ -107,6 +108,7 @@ func NewData(c *conf.Data, sec *conf.Security) (*Data, func(), error) {
 			&InterfaceMetricPO{},
 			&WirelessSTAPO{},
 			&SitePO{},
+			&RackPO{},
 		); err != nil {
 			return nil, nil, err
 		}
