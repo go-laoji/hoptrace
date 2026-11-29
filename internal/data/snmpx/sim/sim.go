@@ -26,7 +26,11 @@ type Dialer struct {
 }
 
 func NewDialer() *Dialer {
-	return &Dialer{devices: buildDemoNetwork()}
+	devs := buildDemoNetwork()
+	for ip, mib := range buildEnterpriseNetwork() {
+		devs[ip] = mib
+	}
+	return &Dialer{devices: devs}
 }
 
 func (d *Dialer) Dial(_ context.Context, t biz.Target) (snmpx.Session, error) {
@@ -80,12 +84,16 @@ func (s *simSession) Close() error { return nil }
 // ---------- 模拟 MIB 生成 ----------
 
 type simPort struct {
-	idx    int
-	name   string
-	ifType int
-	speed  int64 // Mbps
-	mac    string
-	aggIdx int
+	idx       int
+	name      string
+	ifType    int
+	speed     int64 // Mbps
+	mac       string
+	aggIdx    int
+	alias     string
+	operDown  bool
+	inOctets  uint64
+	outOctets uint64
 }
 
 type simLLDP struct {
@@ -160,8 +168,8 @@ func buildDemoNetwork() map[string]map[string]snmpx.PDU {
 			serial: "2102352UAB10N1000001", stack: 1, cpu: 18, mem: 42, temp: 39,
 			chass: "48:0f:cf:00:01:00",
 			ports: []simPort{
-				{1, "GigabitEthernet1/0/1", 6, 1000, "48:0f:cf:00:01:01", 0},
-				{2, "GigabitEthernet1/0/2", 6, 1000, "48:0f:cf:00:01:02", 0},
+				{idx: 1, name: "GigabitEthernet1/0/1", ifType: 6, speed: 1000, mac: "48:0f:cf:00:01:01"},
+				{idx: 2, name: "GigabitEthernet1/0/2", ifType: 6, speed: 1000, mac: "48:0f:cf:00:01:02"},
 			},
 			lldp: []simLLDP{
 				{1, "48:0f:cf:00:02:00", "XGigabitEthernet0/0/1", "SW-Core-01", "Huawei CE6850", "10.255.0.2", 0x28},
@@ -175,10 +183,10 @@ func buildDemoNetwork() map[string]map[string]snmpx.PDU {
 			serial: "2102351CE610N2000002", stack: 2, cpu: 24, mem: 51, temp: 41,
 			chass: "48:0f:cf:00:02:00",
 			ports: []simPort{
-				{1, "XGigabitEthernet0/0/1", 6, 10000, "48:0f:cf:00:02:01", 0},
-				{2, "XGigabitEthernet0/0/2", 6, 10000, "48:0f:cf:00:02:02", 100},
-				{3, "XGigabitEthernet0/0/3", 6, 10000, "48:0f:cf:00:02:03", 100},
-				{100, "Eth-Trunk1", 161, 20000, "48:0f:cf:00:02:10", 0},
+				{idx: 1, name: "XGigabitEthernet0/0/1", ifType: 6, speed: 10000, mac: "48:0f:cf:00:02:01"},
+				{idx: 2, name: "XGigabitEthernet0/0/2", ifType: 6, speed: 10000, mac: "48:0f:cf:00:02:02", aggIdx: 100},
+				{idx: 3, name: "XGigabitEthernet0/0/3", ifType: 6, speed: 10000, mac: "48:0f:cf:00:02:03", aggIdx: 100},
+				{idx: 100, name: "Eth-Trunk1", ifType: 161, speed: 20000, mac: "48:0f:cf:00:02:10"},
 			},
 			lldp: []simLLDP{
 				{1, "48:0f:cf:00:01:00", "GigabitEthernet1/0/1", "FW-Edge-01", "Huawei USG6510E", "10.255.0.1", 0x08},
@@ -194,11 +202,11 @@ func buildDemoNetwork() map[string]map[string]snmpx.PDU {
 			serial: "2102353S5710N3000003", stack: 1, cpu: 15, mem: 36, temp: 35,
 			chass: "48:0f:cf:00:03:00",
 			ports: []simPort{
-				{1, "XGigabitEthernet0/0/1", 6, 10000, "48:0f:cf:00:03:01", 100},
-				{2, "XGigabitEthernet0/0/2", 6, 10000, "48:0f:cf:00:03:02", 100},
-				{3, "GigabitEthernet0/0/1", 6, 1000, "48:0f:cf:00:03:03", 0},
-				{4, "GigabitEthernet0/0/2", 6, 1000, "48:0f:cf:00:03:04", 0},
-				{100, "Eth-Trunk1", 161, 20000, "48:0f:cf:00:03:10", 0},
+				{idx: 1, name: "XGigabitEthernet0/0/1", ifType: 6, speed: 10000, mac: "48:0f:cf:00:03:01", aggIdx: 100},
+				{idx: 2, name: "XGigabitEthernet0/0/2", ifType: 6, speed: 10000, mac: "48:0f:cf:00:03:02", aggIdx: 100},
+				{idx: 3, name: "GigabitEthernet0/0/1", ifType: 6, speed: 1000, mac: "48:0f:cf:00:03:03"},
+				{idx: 4, name: "GigabitEthernet0/0/2", ifType: 6, speed: 1000, mac: "48:0f:cf:00:03:04"},
+				{idx: 100, name: "Eth-Trunk1", ifType: 161, speed: 20000, mac: "48:0f:cf:00:03:10"},
 			},
 			lldp: []simLLDP{
 				{1, "48:0f:cf:00:02:00", "XGigabitEthernet0/0/2", "SW-Core-01", "Huawei CE6850", "10.255.0.2", 0x28},
@@ -219,11 +227,11 @@ func buildDemoNetwork() map[string]map[string]snmpx.PDU {
 			serial: "2102354S5710N4000011", stack: 1, cpu: 12, mem: 31, temp: 33,
 			chass: "48:0f:cf:00:11:00",
 			ports: []simPort{
-				{1, "GigabitEthernet0/0/1", 6, 1000, "48:0f:cf:00:11:01", 0},
-				{2, "GigabitEthernet0/0/2", 6, 1000, "48:0f:cf:00:11:02", 0},
-				{3, "GigabitEthernet0/0/3", 6, 1000, "48:0f:cf:00:11:03", 0},
-				{4, "GigabitEthernet0/0/4", 6, 1000, "48:0f:cf:00:11:04", 0},
-				{24, "GigabitEthernet0/0/24", 6, 1000, "48:0f:cf:00:11:24", 0},
+				{idx: 1, name: "GigabitEthernet0/0/1", ifType: 6, speed: 1000, mac: "48:0f:cf:00:11:01"},
+				{idx: 2, name: "GigabitEthernet0/0/2", ifType: 6, speed: 1000, mac: "48:0f:cf:00:11:02"},
+				{idx: 3, name: "GigabitEthernet0/0/3", ifType: 6, speed: 1000, mac: "48:0f:cf:00:11:03"},
+				{idx: 4, name: "GigabitEthernet0/0/4", ifType: 6, speed: 1000, mac: "48:0f:cf:00:11:04"},
+				{idx: 24, name: "GigabitEthernet0/0/24", ifType: 6, speed: 1000, mac: "48:0f:cf:00:11:24"},
 			},
 			lldp: []simLLDP{
 				{24, "48:0f:cf:00:03:00", "GigabitEthernet0/0/1", "SW-Agg-F1", "Huawei S5735", "10.255.0.3", 0x20},
@@ -243,12 +251,12 @@ func buildDemoNetwork() map[string]map[string]snmpx.PDU {
 			serial: "2102354S5710N4000012", stack: 1, cpu: 14, mem: 33, temp: 34,
 			chass: "48:0f:cf:00:12:00",
 			ports: []simPort{
-				{1, "GigabitEthernet0/0/1", 6, 1000, "48:0f:cf:00:12:01", 0},
-				{2, "GigabitEthernet0/0/2", 6, 1000, "48:0f:cf:00:12:02", 0},
-				{3, "GigabitEthernet0/0/3", 6, 1000, "48:0f:cf:00:12:03", 0},
-				{4, "GigabitEthernet0/0/4", 6, 1000, "48:0f:cf:00:12:04", 0},
-				{23, "GigabitEthernet0/0/23", 6, 1000, "48:0f:cf:00:12:23", 0},
-				{24, "GigabitEthernet0/0/24", 6, 1000, "48:0f:cf:00:12:24", 0},
+				{idx: 1, name: "GigabitEthernet0/0/1", ifType: 6, speed: 1000, mac: "48:0f:cf:00:12:01"},
+				{idx: 2, name: "GigabitEthernet0/0/2", ifType: 6, speed: 1000, mac: "48:0f:cf:00:12:02"},
+				{idx: 3, name: "GigabitEthernet0/0/3", ifType: 6, speed: 1000, mac: "48:0f:cf:00:12:03"},
+				{idx: 4, name: "GigabitEthernet0/0/4", ifType: 6, speed: 1000, mac: "48:0f:cf:00:12:04"},
+				{idx: 23, name: "GigabitEthernet0/0/23", ifType: 6, speed: 1000, mac: "48:0f:cf:00:12:23"},
+				{idx: 24, name: "GigabitEthernet0/0/24", ifType: 6, speed: 1000, mac: "48:0f:cf:00:12:24"},
 			},
 			lldp: []simLLDP{
 				{24, "48:0f:cf:00:03:00", "GigabitEthernet0/0/2", "SW-Agg-F1", "Huawei S5735", "10.255.0.3", 0x20},
@@ -293,16 +301,38 @@ func encodeDevice(d simDev) map[string]snmpx.PDU {
 	putInt("1.3.6.1.4.1.2011.5.25.31.1.1.1.1.5.1", int64(d.cpu))
 	putInt("1.3.6.1.4.1.2011.5.25.31.1.1.1.1.7.1", int64(d.mem))
 	putInt("1.3.6.1.4.1.2011.5.25.31.1.1.1.1.11.1", int64(d.temp))
+	// 通用 HOST-RESOURCES-MIB / ENTITY-SENSOR-MIB 兜底，支持多厂商(H3C/Cisco/Ruijie)采集
+	putInt("1.3.6.1.2.1.25.3.3.1.2.1", int64(d.cpu))
+	m["1.3.6.1.2.1.25.2.3.1.2.1"] = snmpx.PDU{OID: "1.3.6.1.2.1.25.2.3.1.2.1", Type: gosnmp.ObjectIdentifier, Value: "1.3.6.1.2.1.25.2.1.2"}
+	putStr("1.3.6.1.2.1.25.2.3.1.3.1", "Physical memory")
+	putInt("1.3.6.1.2.1.25.2.3.1.5.1", 100)
+	putInt("1.3.6.1.2.1.25.2.3.1.6.1", int64(d.mem))
+	putInt("1.3.6.1.2.1.99.1.1.1.1.1", 8) // celsius
+	putInt("1.3.6.1.2.1.99.1.1.1.3.1", 0)
+	putInt("1.3.6.1.2.1.99.1.1.1.4.1", int64(d.temp))
 
 	for _, p := range d.ports {
 		s := strconv.Itoa(p.idx)
 		putStr("1.3.6.1.2.1.2.2.1.2."+s, p.name)
 		putStr("1.3.6.1.2.1.31.1.1.1.1."+s, p.name)
+		if p.alias != "" {
+			putStr("1.3.6.1.2.1.31.1.1.1.18."+s, p.alias)
+		}
 		putInt("1.3.6.1.2.1.2.2.1.3."+s, int64(p.ifType))
 		putInt("1.3.6.1.2.1.31.1.1.1.15."+s, p.speed)
 		putBytes("1.3.6.1.2.1.2.2.1.6."+s, mustMAC(p.mac))
 		putInt("1.3.6.1.2.1.2.2.1.7."+s, 1)
-		putInt("1.3.6.1.2.1.2.2.1.8."+s, 1)
+		oper := int64(1)
+		if p.operDown {
+			oper = 2
+		}
+		putInt("1.3.6.1.2.1.2.2.1.8."+s, oper)
+		if p.inOctets > 0 {
+			m["1.3.6.1.2.1.31.1.1.1.6."+s] = snmpx.PDU{OID: "1.3.6.1.2.1.31.1.1.1.6." + s, Type: gosnmp.Counter64, Value: p.inOctets}
+		}
+		if p.outOctets > 0 {
+			m["1.3.6.1.2.1.31.1.1.1.10."+s] = snmpx.PDU{OID: "1.3.6.1.2.1.31.1.1.1.10." + s, Type: gosnmp.Counter64, Value: p.outOctets}
+		}
 		putInt("1.3.6.1.2.1.17.1.4.1.2."+s, int64(p.idx))
 		putStr("1.0.8802.1.1.2.1.3.7.1.3."+s, p.name)
 		if p.aggIdx > 0 {

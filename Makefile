@@ -23,6 +23,11 @@ api:
 build:
 	mkdir -p bin/ && go build -ldflags "-X main.Version=$(VERSION)" -o ./bin/ ./...
 
+.PHONY: seed
+# seed local demo sqlite database with multi-site/rack/3D topology data
+seed:
+	go run ./cmd/hoptrace-seed -db data/hoptrace.db -reset=true
+
 .PHONY: generate
 # generate
 generate:
