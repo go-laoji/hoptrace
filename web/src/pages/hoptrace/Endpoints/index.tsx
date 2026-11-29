@@ -10,7 +10,7 @@ import {
   ProTable,
 } from '@ant-design/pro-components';
 import { Badge, Button, Descriptions, Drawer, Input, message, Modal, Popconfirm, Space, Table, Tabs, Tag, Timeline } from 'antd';
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   batchImportEndpoints,
   createControlAction,
@@ -21,17 +21,24 @@ import {
   getEndpointDetail,
   listEndpoints,
   listEvents,
+  listSites,
+  type Site,
   updateEndpoint,
 } from '@/services/hoptrace';
 import { downloadCsv, ENDPOINT_TYPE_META, EVENT_META, fmtUnix, STATUS_META, TRUST_META } from '../constants';
 
 const EndpointsPage: React.FC = () => {
   const actionRef = useRef<ActionType>(null);
+  const [sites, setSites] = useState<Site[]>([]);
   const [detail, setDetail] = useState<EndpointDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [editing, setEditing] = useState<Endpoint | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importCsv, setImportCsv] = useState('');
+
+  useEffect(() => {
+    listSites().then((r) => setSites(r.items || [])).catch(() => {});
+  }, []);
 
   const openDetail = async (id: string) => {
     setDetailLoading(true);
@@ -94,6 +101,22 @@ const EndpointsPage: React.FC = () => {
         ) : (
           <Tag>办公终端</Tag>
         ),
+    },
+    {
+      title: '机房 / 办公区',
+      dataIndex: 'site',
+      width: 125,
+      valueType: 'select',
+      fieldProps: {
+        allowClear: true,
+        placeholder: '全部站点',
+        options: [
+          ...sites.map((s) => ({ label: s.name, value: s.name })),
+          { label: '未归属', value: '__unassigned__' },
+        ],
+      },
+      render: (_, r) =>
+        r.site ? <Tag color="geekblue">{r.site}</Tag> : <span style={{ color: '#bfbfbf' }}>未归属</span>,
     },
     {
       title: '信任状态',
@@ -236,6 +259,7 @@ const EndpointsPage: React.FC = () => {
                     type: params.type,
                     accessType: params.accessType,
                     rackable: params.rackable,
+                    site: params.site,
                     page: params.current,
                     pageSize: params.pageSize,
                   });
@@ -279,6 +303,7 @@ const EndpointsPage: React.FC = () => {
                 trust: editing.trust,
                 type: editing.typeManual ? editing.type : undefined,
                 rackable: editing.rackable || editing.type === 'server' ? 'true' : 'false',
+                site: editing.site || undefined,
                 tags: editing.tags || [],
                 remark: editing.remark,
               }
@@ -290,6 +315,8 @@ const EndpointsPage: React.FC = () => {
             ...vals,
             rackable: vals.rackable === 'true',
             rackableSpecified: true,
+            site: vals.site || '',
+            siteSpecified: true,
           });
           message.success('台账已保存');
           setEditing(null);
@@ -299,6 +326,14 @@ const EndpointsPage: React.FC = () => {
       >
         <ProFormText name="name" label="终端名称 / 主机名" />
         <ProFormText name="owner" label="责任人 / 部门" />
+        <ProFormSelect
+          name="site"
+          label="所属机房 / 办公区（可与接入交换机分属不同站点）"
+          allowClear
+          showSearch
+          placeholder="选择该终端实际所在的机房或办公区"
+          options={sites.map((s) => ({ label: s.name, value: s.name }))}
+        />
         <ProFormSelect
           name="trust"
           label="信任状态"
@@ -334,8 +369,11 @@ const EndpointsPage: React.FC = () => {
             <Descriptions bordered size="small" column={2}>
               <Descriptions.Item label="MAC">{detail.endpoint.mac}</Descriptions.Item>
               <Descriptions.Item label="IP">{(detail.endpoint.ips || []).join(', ') || detail.endpoint.ip || '-'}</Descriptions.Item>
-              <Descriptions.Item label="OUI 厂商" span={2}>
+              <Descriptions.Item label="OUI 厂商">
                 {detail.endpoint.vendor || '未知'}
+              </Descriptions.Item>
+              <Descriptions.Item label="所属机房 / 办公区">
+                {detail.endpoint.site ? <Tag color="geekblue">{detail.endpoint.site}</Tag> : '未归属'}
               </Descriptions.Item>
               <Descriptions.Item label="当前位置" span={2}>
                 {`${detail.endpoint.deviceName} / ${detail.endpoint.ifName} (VLAN ${detail.endpoint.vlan})`}

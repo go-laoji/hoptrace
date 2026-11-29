@@ -113,10 +113,14 @@ func (uc *TopologyUsecase) Get(ctx context.Context, expand []uint, all bool, sit
 		return nil, err
 	}
 	out := &Topology{}
-	inSite := map[uint]bool{}
+	devByID := map[uint]*Device{}
 	for _, d := range devs {
-		if site != "" && d.Site != site {
-			continue
+		devByID[d.ID] = d
+	}
+	inSite := map[uint]bool{}
+	addDeviceNode := func(d *Device) {
+		if d == nil || inSite[d.ID] {
+			return
 		}
 		inSite[d.ID] = true
 		name := d.Name
@@ -129,6 +133,31 @@ func (uc *TopologyUsecase) Get(ctx context.Context, expand []uint, all bool, sit
 			EndpointCount: counts[d.ID], PosX: d.PosX, PosY: d.PosY, HasPos: d.HasPos,
 		})
 	}
+	for _, d := range devs {
+		if site != "" && d.Site != site {
+			continue
+		}
+		addDeviceNode(d)
+	}
+
+	// 若按站点筛选，同时找出直接归属该站点的终端（例如终端在“办公区”而接入交换机在“机房”），
+	// 自动将它们的上联接入交换机拉入视图以保持跨站点物理连线完整不断裂。
+	var siteAssignedEps []*Endpoint
+	if site != "" {
+		allEps, err := uc.endpoints.ListAll(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range allEps {
+			if e.Site == site {
+				siteAssignedEps = append(siteAssignedEps, e)
+				if e.DeviceID > 0 {
+					addDeviceNode(devByID[e.DeviceID])
+				}
+			}
+		}
+	}
+
 	for _, l := range links {
 		if !inSite[l.ADeviceID] || !inSite[l.BDeviceID] {
 			continue
@@ -158,31 +187,32 @@ func (uc *TopologyUsecase) Get(ctx context.Context, expand []uint, all bool, sit
 			}
 		}
 	}
-	if len(ids) > 0 {
-		eps, err := uc.endpoints.ListByDevices(ctx, ids, false)
-		if err != nil {
-			return nil, err
+	addedEp := map[uint]bool{}
+	appendEndpoint := func(e *Endpoint) {
+		if e == nil || addedEp[e.ID] {
+			return
 		}
-		for _, e := range eps {
-			name := e.Name
-			if name == "" {
-				name = e.IP
+		addedEp[e.ID] = true
+		name := e.Name
+		if name == "" {
+			name = e.IP
+		}
+		if name == "" {
+			name = e.MAC
+		}
+		id := "e" + strconv.Itoa(int(e.ID))
+		out.Nodes = append(out.Nodes, &TopoNode{
+			ID: id, Kind: "endpoint", RefID: e.ID, Name: name, IP: e.IP, Status: e.Status,
+			Vendor: e.Vendor, Type: e.Type,
+		})
+		var inBps, outBps int64
+		var util float64
+		if e.Status == EndpointOnline && e.IfIndex > 0 {
+			if it := ifByKey[IfKey{e.DeviceID, e.IfIndex}]; it != nil {
+				inBps, outBps, util = it.InBps, it.OutBps, it.UtilizationPct
 			}
-			if name == "" {
-				name = e.MAC
-			}
-			id := "e" + strconv.Itoa(int(e.ID))
-			out.Nodes = append(out.Nodes, &TopoNode{
-				ID: id, Kind: "endpoint", RefID: e.ID, Name: name, IP: e.IP, Status: e.Status,
-				Vendor: e.Vendor, Type: e.Type,
-			})
-			var inBps, outBps int64
-			var util float64
-			if e.Status == EndpointOnline && e.IfIndex > 0 {
-				if it := ifByKey[IfKey{e.DeviceID, e.IfIndex}]; it != nil {
-					inBps, outBps, util = it.InBps, it.OutBps, it.UtilizationPct
-				}
-			}
+		}
+		if e.DeviceID > 0 {
 			out.Links = append(out.Links, &TopoLink{
 				ID: "a" + strconv.Itoa(int(e.ID)), Source: devNodeID(e.DeviceID), Target: id,
 				SourcePort: e.IfName, Kind: "access", Confidence: 1,
@@ -190,6 +220,18 @@ func (uc *TopologyUsecase) Get(ctx context.Context, expand []uint, all bool, sit
 				InBps:  inBps, OutBps: outBps, UtilizationPct: util,
 			})
 		}
+	}
+	if len(ids) > 0 {
+		eps, err := uc.endpoints.ListByDevices(ctx, ids, false)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range eps {
+			appendEndpoint(e)
+		}
+	}
+	for _, e := range siteAssignedEps {
+		appendEndpoint(e)
 	}
 	return out, nil
 }
@@ -540,8 +582,8 @@ func (uc *EndpointUsecase) Detail(ctx context.Context, id uint) (*Endpoint, []*E
 	return e, locs, evs, nil
 }
 
-// Update 更新台账信息。typ 为空表示恢复自动识别；rackable 为 nil 表示保持原值。
-func (uc *EndpointUsecase) Update(ctx context.Context, id uint, name, owner string, tags []string, trust, typ, remark string, rackable *bool) (*Endpoint, error) {
+// Update 更新台账信息。typ 为空表示恢复自动识别；rackable/site 为 nil 表示保持原值。
+func (uc *EndpointUsecase) Update(ctx context.Context, id uint, name, owner string, tags []string, trust, typ, remark string, rackable *bool, site *string) (*Endpoint, error) {
 	e, err := uc.repo.Get(ctx, id)
 	if err != nil {
 		return nil, err
@@ -563,6 +605,9 @@ func (uc *EndpointUsecase) Update(ctx context.Context, id uint, name, owner stri
 	}
 	if rackable != nil {
 		e.Rackable = *rackable
+	}
+	if site != nil {
+		e.Site = strings.TrimSpace(*site)
 	}
 	if err := uc.repo.Update(ctx, e); err != nil {
 		return nil, err

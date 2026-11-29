@@ -87,21 +87,16 @@ func (r *siteRepo) fillStats(ctx context.Context, sites []*biz.Site) {
 	}
 
 	epCount := map[string]int{}
-	if len(devIDs) > 0 {
-		type row struct {
-			DeviceID uint
-			Cnt      int
-		}
-		var rows []row
-		_ = r.data.db.WithContext(ctx).Model(&EndpointPO{}).
-			Select("device_id, count(*) as cnt").
-			Where("device_id IN ?", devIDs).
-			Group("device_id").
-			Scan(&rows).Error
-		for _, x := range rows {
-			if sn, ok := devSite[x.DeviceID]; ok {
-				epCount[sn] += x.Cnt
-			}
+	var allEps []struct {
+		DeviceID uint
+		Site     string
+	}
+	_ = r.data.db.WithContext(ctx).Model(&EndpointPO{}).Select("device_id, site").Scan(&allEps).Error
+	for _, ep := range allEps {
+		if strings.TrimSpace(ep.Site) != "" {
+			epCount[ep.Site]++
+		} else if sn, ok := devSite[ep.DeviceID]; ok {
+			epCount[sn]++
 		}
 	}
 
@@ -182,9 +177,12 @@ func (r *siteRepo) Update(ctx context.Context, s *biz.Site, oldName string) (*bi
 		}).Error; err != nil {
 			return err
 		}
-		// 若站点改名，同步更新已归属设备的 site 字段
+		// 若站点改名，同步更新已归属设备与终端的 site 字段
 		if oldName != "" && oldName != s.Name {
 			if err := tx.Model(&DevicePO{}).Where("site = ?", oldName).Update("site", s.Name).Error; err != nil {
+				return err
+			}
+			if err := tx.Model(&EndpointPO{}).Where("site = ?", oldName).Update("site", s.Name).Error; err != nil {
 				return err
 			}
 		}

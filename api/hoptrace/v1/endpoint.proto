@@ -65,6 +65,7 @@ message Endpoint {
   int32 rack_u_start = 27;
   int32 rack_u_height = 28;
   string rack_side = 29;
+  string site = 30; // 所属机房/办公区名称（可与接入交换机分属不同站点）
 }
 
 message EndpointLocation {
@@ -105,6 +106,7 @@ message ListEndpointsRequest {
   int32 page_size = 7;
   string access_type = 8; // wired / wireless
   string rackable = 9; // true / false
+  string site = 10; // 站点名称或 __unassigned__
 }
 message EndpointImportRow {
   string mac = 1;
@@ -140,6 +142,8 @@ message UpdateEndpointRequest {
   string remark = 7;
   bool rackable = 8;
   bool rackable_specified = 9;
+  string site = 10;
+  bool site_specified = 11;
 }
 message DeleteEndpointRequest {
   int64 id = 1;

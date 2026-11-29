@@ -865,6 +865,10 @@ paths:
                   in: query
                   schema:
                     type: string
+                - name: site
+                  in: query
+                  schema:
+                    type: string
             responses:
                 "200":
                     description: OK
@@ -2102,6 +2106,8 @@ components:
                     format: int32
                 rackSide:
                     type: string
+                site:
+                    type: string
         hoptrace.v1.EndpointDetail:
             type: object
             properties:
@@ -3011,6 +3017,10 @@ components:
                 rackable:
                     type: boolean
                 rackableSpecified:
+                    type: boolean
+                site:
+                    type: string
+                siteSpecified:
                     type: boolean
         hoptrace.v1.UpdateRackRequest:
             type: object

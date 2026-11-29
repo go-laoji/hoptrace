@@ -293,6 +293,7 @@ type Endpoint struct {
 	DeviceName string
 
 	// 机柜上架属性（服务器等机房终端可标记为 Rackable=true 并上架到机柜）
+	Site        string
 	Rackable    bool
 	RackID      uint
 	RackUStart  int

@@ -272,6 +272,7 @@ export interface Endpoint {
   rackUStart?: number;
   rackUHeight?: number;
   rackSide?: string;
+  site?: string;
 }
 
 export interface EndpointLocation {
@@ -370,6 +371,7 @@ export const listEndpoints = (params: {
   deviceId?: string;
   accessType?: string;
   rackable?: string;
+  site?: string;
   page?: number;
   pageSize?: number;
 }) => request<{ items: Endpoint[]; total: string }>('/api/v1/endpoints', { params });
@@ -388,6 +390,8 @@ export const updateEndpoint = (
     remark?: string;
     rackable?: boolean;
     rackableSpecified?: boolean;
+    site?: string;
+    siteSpecified?: boolean;
   },
 ) => request<Endpoint>(`/api/v1/endpoints/${id}`, { method: 'PUT', data });
 

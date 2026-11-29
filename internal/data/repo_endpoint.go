@@ -66,6 +66,13 @@ func (r *endpointRepo) List(ctx context.Context, f biz.EndpointFilter, page, siz
 	} else if f.Rackable == "false" {
 		q = q.Where("rackable = ? AND type <> ?", false, biz.TypeServer)
 	}
+	if f.Site != "" {
+		if f.Site == "__unassigned__" {
+			q = q.Where("site = '' OR site IS NULL")
+		} else {
+			q = q.Where("site = ?", f.Site)
+		}
+	}
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err

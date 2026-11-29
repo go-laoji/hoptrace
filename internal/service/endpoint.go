@@ -27,6 +27,7 @@ func (s *EndpointService) ListEndpoints(ctx context.Context, req *v1.ListEndpoin
 		DeviceID:   uint(req.GetDeviceId()),
 		AccessType: req.GetAccessType(),
 		Rackable:   req.GetRackable(),
+		Site:       req.GetSite(),
 	}, int(req.GetPage()), int(req.GetPageSize()))
 	if err != nil {
 		return nil, err
@@ -76,8 +77,13 @@ func (s *EndpointService) UpdateEndpoint(ctx context.Context, req *v1.UpdateEndp
 		v := req.GetRackable()
 		rackable = &v
 	}
+	var site *string
+	if req.GetSiteSpecified() {
+		v := req.GetSite()
+		site = &v
+	}
 	e, err := s.uc.Update(ctx, uint(req.GetId()), req.GetName(), req.GetOwner(),
-		req.GetTags(), req.GetTrust(), req.GetType(), req.GetRemark(), rackable)
+		req.GetTags(), req.GetTrust(), req.GetType(), req.GetRemark(), rackable, site)
 	if err != nil {
 		return nil, err
 	}
@@ -158,6 +164,7 @@ func toProtoEndpoint(e *biz.Endpoint) *v1.Endpoint {
 		RackUStart:  int32(e.RackUStart),
 		RackUHeight: int32(e.RackUHeight),
 		RackSide:    e.RackSide,
+		Site:        e.Site,
 	}
 }
 
