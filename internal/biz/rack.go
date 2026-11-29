@@ -140,8 +140,12 @@ func (uc *RackUsecase) Create(ctx context.Context, r *Rack) (*Rack, error) {
 		}
 	}
 	if r.SiteID > 0 {
-		if _, err := uc.siteRep.Get(ctx, r.SiteID); err != nil {
+		st, err := uc.siteRep.Get(ctx, r.SiteID)
+		if err != nil {
 			return nil, err
+		}
+		if st.Type == SiteTypeOffice {
+			return nil, ErrRackInvalid
 		}
 	}
 	if r.UHeight <= 0 {
@@ -188,8 +192,12 @@ func (uc *RackUsecase) Update(ctx context.Context, r *Rack) (*Rack, error) {
 		}
 	}
 	if r.SiteID > 0 && r.SiteID != cur.SiteID {
-		if _, err := uc.siteRep.Get(ctx, r.SiteID); err != nil {
+		st, err := uc.siteRep.Get(ctx, r.SiteID)
+		if err != nil {
 			return nil, err
+		}
+		if st.Type == SiteTypeOffice {
+			return nil, ErrRackInvalid
 		}
 	}
 	uHeight := r.UHeight

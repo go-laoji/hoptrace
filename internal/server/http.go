@@ -34,6 +34,7 @@ func NewHTTPServer(
 	backup *service.BackupService,
 	site *service.SiteService,
 	rack *service.RackService,
+	office *service.OfficeService,
 ) *http.Server {
 	opts := []http.ServerOption{
 		http.Middleware(
@@ -69,6 +70,7 @@ func NewHTTPServer(
 	v1.RegisterBackupServiceHTTPServer(srv, backup)
 	v1.RegisterSiteServiceHTTPServer(srv, site)
 	v1.RegisterRackServiceHTTPServer(srv, rack)
+	v1.RegisterOfficeServiceHTTPServer(srv, office)
 
 	// SSE 实时推送(拓扑/Trap 增量变更)
 	srv.Handle("/api/v1/events/stream", sseHandler(bus, authUC))

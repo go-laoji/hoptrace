@@ -103,6 +103,8 @@ func allowed(role, op string) bool {
 		v1.OperationRackServiceListRacks,
 		v1.OperationRackServiceGetRack,
 		v1.OperationRackServiceGetRackScene,
+		v1.OperationOfficeServiceListOfficeZones,
+		v1.OperationOfficeServiceGetOfficeScene,
 		v1.OperationIpamServiceListSubnets,
 		v1.OperationIpamServiceGetSubnetDetail,
 		v1.OperationIpamServiceListAnomalies,

@@ -1021,6 +1021,146 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/hoptrace.v1.ListSubnetsReply'
+    /api/v1/office-scene:
+        get:
+            tags:
+                - OfficeService
+            operationId: OfficeService_GetOfficeScene
+            parameters:
+                - name: siteId
+                  in: query
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.OfficeScene'
+    /api/v1/office-zones:
+        get:
+            tags:
+                - OfficeService
+            operationId: OfficeService_ListOfficeZones
+            parameters:
+                - name: siteId
+                  in: query
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.ListOfficeZonesReply'
+        post:
+            tags:
+                - OfficeService
+            operationId: OfficeService_CreateOfficeZone
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.CreateOfficeZoneRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.OfficeZone'
+    /api/v1/office-zones/{id}:
+        put:
+            tags:
+                - OfficeService
+            operationId: OfficeService_UpdateOfficeZone
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.UpdateOfficeZoneRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.OfficeZone'
+        delete:
+            tags:
+                - OfficeService
+            operationId: OfficeService_DeleteOfficeZone
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /api/v1/office-zones/{zoneId}/seats/assign:
+        post:
+            tags:
+                - OfficeService
+            operationId: OfficeService_AssignOfficeSeat
+            parameters:
+                - name: zoneId
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.AssignOfficeSeatRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.OfficeSeat'
+    /api/v1/office-zones/{zoneId}/seats/{row}/{col}:
+        delete:
+            tags:
+                - OfficeService
+            operationId: OfficeService_ClearOfficeSeat
+            parameters:
+                - name: zoneId
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+                - name: row
+                  in: path
+                  required: true
+                  schema:
+                    type: integer
+                    format: int32
+                - name: col
+                  in: path
+                  required: true
+                  schema:
+                    type: integer
+                    format: int32
+            responses:
+                "200":
+                    description: OK
+                    content: {}
     /api/v1/rack-scene:
         get:
             tags:
@@ -1575,6 +1715,25 @@ components:
                     type: string
                 autoExecute:
                     type: boolean
+        hoptrace.v1.AssignOfficeSeatRequest:
+            type: object
+            properties:
+                zoneId:
+                    type: string
+                row:
+                    type: integer
+                    format: int32
+                col:
+                    type: integer
+                    format: int32
+                label:
+                    type: string
+                endpointId:
+                    type: string
+                deviceId:
+                    type: string
+                remark:
+                    type: string
         hoptrace.v1.AssignSiteDevicesRequest:
             type: object
             properties:
@@ -1725,6 +1884,39 @@ components:
                 site:
                     type: string
                 location:
+                    type: string
+        hoptrace.v1.CreateOfficeZoneRequest:
+            type: object
+            properties:
+                siteId:
+                    type: string
+                name:
+                    type: string
+                code:
+                    type: string
+                kind:
+                    type: string
+                rows:
+                    type: integer
+                    format: int32
+                cols:
+                    type: integer
+                    format: int32
+                posX:
+                    type: number
+                    format: double
+                posZ:
+                    type: number
+                    format: double
+                widthM:
+                    type: number
+                    format: double
+                depthM:
+                    type: number
+                    format: double
+                color:
+                    type: string
+                description:
                     type: string
         hoptrace.v1.CreateRackRequest:
             type: object
@@ -2413,6 +2605,13 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/hoptrace.v1.DiscoveryJob'
+        hoptrace.v1.ListOfficeZonesReply:
+            type: object
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.OfficeZone'
         hoptrace.v1.ListRacksReply:
             type: object
             properties:
@@ -2532,6 +2731,93 @@ components:
                 y:
                     type: number
                     format: double
+        hoptrace.v1.OfficeScene:
+            type: object
+            properties:
+                zones:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.OfficeZone'
+                seats:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.OfficeSeat'
+                endpoints:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.Endpoint'
+                devices:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.Device'
+        hoptrace.v1.OfficeSeat:
+            type: object
+            properties:
+                id:
+                    type: string
+                siteId:
+                    type: string
+                zoneId:
+                    type: string
+                row:
+                    type: integer
+                    format: int32
+                col:
+                    type: integer
+                    format: int32
+                label:
+                    type: string
+                endpointId:
+                    type: string
+                deviceId:
+                    type: string
+                remark:
+                    type: string
+        hoptrace.v1.OfficeZone:
+            type: object
+            properties:
+                id:
+                    type: string
+                siteId:
+                    type: string
+                siteName:
+                    type: string
+                name:
+                    type: string
+                code:
+                    type: string
+                kind:
+                    type: string
+                rows:
+                    type: integer
+                    format: int32
+                cols:
+                    type: integer
+                    format: int32
+                posX:
+                    type: number
+                    format: double
+                posZ:
+                    type: number
+                    format: double
+                widthM:
+                    type: number
+                    format: double
+                depthM:
+                    type: number
+                    format: double
+                color:
+                    type: string
+                description:
+                    type: string
+                seatCount:
+                    type: integer
+                    format: int32
+                assignedCount:
+                    type: integer
+                    format: int32
+                createdAt:
+                    type: string
         hoptrace.v1.PathHop:
             type: object
             properties:
@@ -3022,6 +3308,39 @@ components:
                     type: string
                 siteSpecified:
                     type: boolean
+        hoptrace.v1.UpdateOfficeZoneRequest:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                code:
+                    type: string
+                kind:
+                    type: string
+                rows:
+                    type: integer
+                    format: int32
+                cols:
+                    type: integer
+                    format: int32
+                posX:
+                    type: number
+                    format: double
+                posZ:
+                    type: number
+                    format: double
+                widthM:
+                    type: number
+                    format: double
+                depthM:
+                    type: number
+                    format: double
+                color:
+                    type: string
+                description:
+                    type: string
         hoptrace.v1.UpdateRackRequest:
             type: object
             properties:
@@ -3130,6 +3449,8 @@ tags:
       description: EndpointService 终端管理
     - name: IpamService
       description: IpamService IP 地址管理与异常检测(IP 冲突 / 私接小交换机 / MAC 多口漂移)
+    - name: OfficeService
+      description: OfficeService 办公区工位区域、独立小房间与 3D 办公布线管理
     - name: RackService
       description: RackService 机柜与设备上架/3D 视图管理
     - name: SiteService

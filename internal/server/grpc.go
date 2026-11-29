@@ -27,6 +27,7 @@ func NewGRPCServer(
 	backup *service.BackupService,
 	site *service.SiteService,
 	rack *service.RackService,
+	office *service.OfficeService,
 ) *grpc.Server {
 	opts := []grpc.ServerOption{
 		grpc.Middleware(
@@ -57,5 +58,6 @@ func NewGRPCServer(
 	v1.RegisterBackupServiceServer(srv, backup)
 	v1.RegisterSiteServiceServer(srv, site)
 	v1.RegisterRackServiceServer(srv, rack)
+	v1.RegisterOfficeServiceServer(srv, office)
 	return srv
 }
