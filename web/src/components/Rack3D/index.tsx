@@ -1,4 +1,4 @@
-import { Tag } from 'antd';
+import { Segmented, Tag } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -56,6 +56,8 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [hover, setHover] = useState<HoverState | null>(null);
+  const [dragMode, setDragMode] = useState<'rotate' | 'pan'>('rotate');
+  const [spacePressed, setSpacePressed] = useState(false);
 
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -65,6 +67,8 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
   const targetCameraPosRef = useRef<THREE.Vector3 | null>(null);
   const targetLookAtRef = useRef<THREE.Vector3 | null>(null);
   const requestRenderRef = useRef<() => void>(() => {});
+  const dragModeRef = useRef<'rotate' | 'pan'>('rotate');
+  dragModeRef.current = dragMode;
 
   const callbacksRef = useRef({
     onSelectRack,
@@ -110,11 +114,15 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
+    controls.enablePan = true;
+    controls.screenSpacePanning = true;
+    controls.zoomToCursor = true;
     controls.rotateSpeed = 0.85;
-    controls.zoomSpeed = 0.9;
+    controls.panSpeed = 1.0;
+    controls.zoomSpeed = 0.95;
     controls.maxPolarAngle = Math.PI * 0.49;
-    controls.minDistance = 0.7;
-    controls.maxDistance = 24;
+    controls.minDistance = 0.55;
+    controls.maxDistance = 28;
     controls.target.set(0, 1.0, 0);
     controlsRef.current = controls;
 
@@ -161,13 +169,33 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
     slotHighlightMesh.visible = false;
     scene.add(slotHighlightMesh);
 
-    // 按需渲染调度器：单路 rAF 防重入，拖拽/滚轮/阻尼/聚焦全程 60fps，静止时 0 帧零开销
+    // 按需渲染调度器：单路 rAF 防重入，拖拽/滚轮/阻尼/键盘/聚焦全程 60fps，静止时 0 帧零开销
     let rafId = 0;
     let inRenderLoop = false;
     let needsRender = true;
     let isOrbiting = false;
     let dampingGraceUntil = 0;
+    const pressedKeys = new Set<string>();
+    const moveRight = new THREE.Vector3();
+    const moveUp = new THREE.Vector3();
+    const moveForward = new THREE.Vector3();
+    const moveDelta = new THREE.Vector3();
     const clock = new THREE.Clock();
+
+    const applyControlsMouseMode = (panActive: boolean) => {
+      controls.mouseButtons = panActive
+        ? {
+            LEFT: THREE.MOUSE.PAN,
+            MIDDLE: THREE.MOUSE.DOLLY,
+            RIGHT: THREE.MOUSE.ROTATE,
+          }
+        : {
+            LEFT: THREE.MOUSE.ROTATE,
+            MIDDLE: THREE.MOUSE.DOLLY,
+            RIGHT: THREE.MOUSE.PAN,
+          };
+    };
+    applyControlsMouseMode(dragModeRef.current === 'pan');
 
     const scheduleNextFrame = () => {
       if (!rafId && !document.hidden) {
@@ -189,6 +217,58 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
         const intensity = 0.6 + Math.sin(t * 4) * 0.45;
         for (const mat of built.pulsingMaterials) {
           mat.emissiveIntensity = intensity;
+        }
+        needsRender = true;
+        keepRunning = true;
+      }
+
+      // 键盘平滑平移 / 升降 / 缩放（同时移动相机与焦点，方便放大后自由浏览任意机柜与 U 位）
+      if (pressedKeys.size > 0) {
+        targetCameraPosRef.current = null;
+        targetLookAtRef.current = null;
+        const dist = camera.position.distanceTo(controls.target);
+        const step = Math.max(0.025, dist * 0.018);
+
+        moveForward.subVectors(controls.target, camera.position).normalize();
+        moveRight.crossVectors(moveForward, camera.up).normalize();
+        moveUp.crossVectors(moveRight, moveForward).normalize();
+        moveDelta.set(0, 0, 0);
+
+        // 左右平移: A/D 或 左/右方向键
+        if (pressedKeys.has('KeyA') || pressedKeys.has('ArrowLeft')) {
+          moveDelta.addScaledVector(moveRight, -step);
+        }
+        if (pressedKeys.has('KeyD') || pressedKeys.has('ArrowRight')) {
+          moveDelta.addScaledVector(moveRight, step);
+        }
+        // 上下平移: 上/下方向键 或 Q/E
+        if (pressedKeys.has('ArrowUp') || pressedKeys.has('KeyE')) {
+          moveDelta.addScaledVector(moveUp, step);
+        }
+        if (pressedKeys.has('ArrowDown') || pressedKeys.has('KeyQ')) {
+          moveDelta.addScaledVector(moveUp, -step);
+        }
+        // 前后推拉缩放: W/S 或 +/-
+        if (pressedKeys.has('KeyW') || pressedKeys.has('Equal') || pressedKeys.has('NumpadAdd')) {
+          if (dist > controls.minDistance + step) {
+            camera.position.addScaledVector(moveForward, step * 1.4);
+          }
+        }
+        if (pressedKeys.has('KeyS') || pressedKeys.has('Minus') || pressedKeys.has('NumpadSubtract')) {
+          if (dist < controls.maxDistance - step) {
+            camera.position.addScaledVector(moveForward, -step * 1.4);
+          }
+        }
+
+        if (moveDelta.lengthSq() > 0) {
+          camera.position.add(moveDelta);
+          controls.target.add(moveDelta);
+          // 防止焦点跌破地板
+          if (controls.target.y < 0.05) {
+            const fix = 0.05 - controls.target.y;
+            controls.target.y += fix;
+            camera.position.y += fix;
+          }
         }
         needsRender = true;
         keepRunning = true;
@@ -254,6 +334,64 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
       requestRender();
     };
     renderer.domElement.addEventListener('wheel', onWheel, { passive: true });
+
+    const isEditableTarget = (target: EventTarget | null): boolean => {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+    };
+
+    const navKeys = new Set([
+      'KeyW',
+      'KeyA',
+      'KeyS',
+      'KeyD',
+      'KeyQ',
+      'KeyE',
+      'ArrowUp',
+      'ArrowDown',
+      'ArrowLeft',
+      'ArrowRight',
+      'Equal',
+      'Minus',
+      'NumpadAdd',
+      'NumpadSubtract',
+    ]);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isEditableTarget(e.target)) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        setSpacePressed(true);
+        applyControlsMouseMode(true);
+        renderer.domElement.style.cursor = 'grab';
+        return;
+      }
+      if (navKeys.has(e.code)) {
+        if (e.code.startsWith('Arrow')) e.preventDefault();
+        pressedKeys.add(e.code);
+        requestRender();
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') {
+        setSpacePressed(false);
+        applyControlsMouseMode(dragModeRef.current === 'pan');
+        return;
+      }
+      pressedKeys.delete(e.code);
+    };
+
+    const onWindowBlur = () => {
+      pressedKeys.clear();
+      setSpacePressed(false);
+      applyControlsMouseMode(dragModeRef.current === 'pan');
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onWindowBlur);
 
     const onVisibilityChange = () => {
       if (!document.hidden) requestRender();
@@ -433,6 +571,9 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
       if (rafId) cancelAnimationFrame(rafId);
       if (moveRafId) cancelAnimationFrame(moveRafId);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onWindowBlur);
       resizeObserver.disconnect();
       renderer.domElement.removeEventListener('wheel', onWheel);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
@@ -455,6 +596,24 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
       }
     };
   }, []);
+
+  // 切换左键拖拽模式（旋转 / 拖动平移）
+  useEffect(() => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+    const panActive = dragMode === 'pan' || spacePressed;
+    controls.mouseButtons = panActive
+      ? {
+          LEFT: THREE.MOUSE.PAN,
+          MIDDLE: THREE.MOUSE.DOLLY,
+          RIGHT: THREE.MOUSE.ROTATE,
+        }
+      : {
+          LEFT: THREE.MOUSE.ROTATE,
+          MIDDLE: THREE.MOUSE.DOLLY,
+          RIGHT: THREE.MOUSE.PAN,
+        };
+  }, [dragMode, spacePressed]);
 
   // 数据或选中状态变更时重建机柜/设备/线缆图元
   useEffect(() => {
@@ -533,6 +692,31 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
         border: '1px solid #cbd5e1',
       }}
     >
+      {/* 右上角快捷切换：左键旋转 / 左键拖动平移 */}
+      <div
+        style={{
+          position: 'absolute',
+          right: 12,
+          top: 12,
+          zIndex: 8,
+          background: 'rgba(255, 255, 255, 0.92)',
+          border: '1px solid #cbd5e1',
+          borderRadius: 6,
+          padding: 3,
+          boxShadow: '0 2px 8px rgba(15, 23, 42, 0.08)',
+        }}
+      >
+        <Segmented
+          size="small"
+          value={spacePressed ? 'pan' : dragMode}
+          onChange={(v) => setDragMode(v as 'rotate' | 'pan')}
+          options={[
+            { label: '左键旋转', value: 'rotate' },
+            { label: '左键平移', value: 'pan' },
+          ]}
+        />
+      </div>
+
       {/* 悬停浮窗 */}
       {hover && (
         <div
@@ -676,7 +860,9 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
           <i style={{ display: 'inline-block', width: 10, height: 3, borderRadius: 2, background: '#ef4444', marginRight: 4, verticalAlign: 'middle' }} />
           中断
         </span>
-        <span style={{ color: '#64748b' }}>点击空U位上架 · 滚轮缩放</span>
+        <span style={{ color: '#64748b' }}>
+          Space+左键/右键平移 · 方向键/WASD/QE移动 · 滚轮指向缩放 · 点击空U位上架
+        </span>
       </div>
     </div>
   );
