@@ -44,6 +44,7 @@ export const Office3DViewer: React.FC<Office3DViewerProps> = ({
   const [hover, setHover] = useState<HoverState | null>(null);
   const [dragMode, setDragMode] = useState<'rotate' | 'pan' | 'layout'>('rotate');
   const [spacePressed, setSpacePressed] = useState(false);
+  const [rotatingHint, setRotatingHint] = useState<{ x: number; y: number; deg: number } | null>(null);
 
   const sceneRef = useRef<THREE.Scene | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
@@ -272,6 +273,11 @@ export const Office3DViewer: React.FC<Office3DViewerProps> = ({
       offsetZ: number;
       moved: boolean;
     } | null = null;
+    let rotatingZone: {
+      handle: ZoneGroupHandle;
+      currentDeg: number;
+      changed: boolean;
+    } | null = null;
 
     const getFloorHit = (clientX: number, clientY: number): THREE.Vector3 | null => {
       const rect = renderer.domElement.getBoundingClientRect();
@@ -291,6 +297,7 @@ export const Office3DViewer: React.FC<Office3DViewerProps> = ({
       const hits = raycaster.intersectObjects(built.pickables, false);
       if (hits.length === 0) return null;
       const best =
+        hits.find((hit) => hit.object.userData?.kind === 'rotateHandle') ||
         hits.find((hit) => hit.object.userData?.kind === 'seat') ||
         hits.find((hit) => hit.object.userData?.kind === 'cable') ||
         hits.find((hit) => hit.object.userData?.kind === 'zone') ||
@@ -305,7 +312,12 @@ export const Office3DViewer: React.FC<Office3DViewerProps> = ({
       const rect = el.getBoundingClientRect();
       const meta = pickMeta(e.clientX, e.clientY);
       if (meta) {
-        renderer.domElement.style.cursor = dragModeRef.current === 'layout' && meta.zone ? 'move' : 'pointer';
+        renderer.domElement.style.cursor =
+          meta.kind === 'rotateHandle'
+            ? 'grab'
+            : dragModeRef.current === 'layout' && meta.zone
+              ? 'move'
+              : 'pointer';
         hasHover = true;
         setHover({ x: e.clientX - rect.left, y: e.clientY - rect.top, meta });
       } else {
@@ -318,6 +330,24 @@ export const Office3DViewer: React.FC<Office3DViewerProps> = ({
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      if (rotatingZone) {
+        const pt = getFloorHit(e.clientX, e.clientY);
+        if (pt) {
+          const cx = rotatingZone.handle.group.position.x;
+          const cz = rotatingZone.handle.group.position.z;
+          // 旋转柄位于局部 +Z，计算鼠标相对中心的新朝向角（顺时针角度 0..359）
+          const rad = Math.atan2(pt.x - cx, pt.z - cz);
+          let deg = ((-rad * 180) / Math.PI + 360) % 360;
+          deg = e.shiftKey ? Math.round(deg / 15) * 15 % 360 : Math.round(deg) % 360;
+          rotatingZone.handle.group.rotation.y = (-deg * Math.PI) / 180;
+          rotatingZone.currentDeg = deg;
+          rotatingZone.changed = true;
+          const rect = el.getBoundingClientRect();
+          setRotatingHint({ x: e.clientX - rect.left, y: e.clientY - rect.top, deg });
+          requestRender();
+        }
+        return;
+      }
       if (draggingZone) {
         const pt = getFloorHit(e.clientX, e.clientY);
         if (pt) {
@@ -344,29 +374,64 @@ export const Office3DViewer: React.FC<Office3DViewerProps> = ({
         setHover(null);
       }
 
-      // 布局调整模式下：左键按住任意区域/房间即可直接在地面拖动位置
-      if (dragModeRef.current === 'layout' && e.button === 0) {
+      if (e.button === 0) {
         const meta = pickMeta(e.clientX, e.clientY);
-        const zone = meta?.zone;
-        const handle = zone ? builtRef.current?.zoneGroups.get(zone.id) : undefined;
-        if (zone && handle) {
-          const pt = getFloorHit(e.clientX, e.clientY);
-          if (pt) {
-            draggingZone = {
+        // 任何模式下按住选中区域的蓝色旋转手柄，均可自由拖动任意角度旋转
+        if (meta?.kind === 'rotateHandle' && meta.zone) {
+          const handle = builtRef.current?.zoneGroups.get(meta.zone.id);
+          if (handle) {
+            rotatingZone = {
               handle,
-              offsetX: handle.group.position.x - pt.x,
-              offsetZ: handle.group.position.z - pt.z,
-              moved: false,
+              currentDeg: Math.round(meta.zone.rotationDeg || 0),
+              changed: false,
             };
             controls.enabled = false;
             renderer.domElement.style.cursor = 'grabbing';
-            callbacksRef.current.onSelectZone?.(zone);
+            const rect = el.getBoundingClientRect();
+            setRotatingHint({
+              x: e.clientX - rect.left,
+              y: e.clientY - rect.top,
+              deg: rotatingZone.currentDeg,
+            });
+            return;
+          }
+        }
+
+        // 布局调整模式下：左键按住任意区域/房间即可直接在地面拖动位置
+        if (dragModeRef.current === 'layout' && meta?.zone) {
+          const handle = builtRef.current?.zoneGroups.get(meta.zone.id);
+          if (handle) {
+            const pt = getFloorHit(e.clientX, e.clientY);
+            if (pt) {
+              draggingZone = {
+                handle,
+                offsetX: handle.group.position.x - pt.x,
+                offsetZ: handle.group.position.z - pt.z,
+                moved: false,
+              };
+              controls.enabled = false;
+              renderer.domElement.style.cursor = 'grabbing';
+              callbacksRef.current.onSelectZone?.(meta.zone);
+            }
           }
         }
       }
     };
     const onPointerUp = (e: PointerEvent) => {
       isDown = false;
+      if (rotatingZone) {
+        const { handle, currentDeg, changed } = rotatingZone;
+        rotatingZone = null;
+        controls.enabled = true;
+        setRotatingHint(null);
+        renderer.domElement.style.cursor = 'grab';
+        if (changed) {
+          const persistedX = Math.round((handle.group.position.x + handle.offX) * 4) / 4;
+          const persistedZ = Math.round((handle.group.position.z + handle.offZ) * 4) / 4;
+          callbacksRef.current.onZoneTransform?.(handle.zone, persistedX, persistedZ, currentDeg);
+        }
+        return;
+      }
       if (draggingZone) {
         const { handle, moved } = draggingZone;
         draggingZone = null;
@@ -398,6 +463,11 @@ export const Office3DViewer: React.FC<Office3DViewerProps> = ({
     };
     const onPointerLeave = () => {
       isDown = false;
+      if (rotatingZone) {
+        rotatingZone = null;
+        controls.enabled = true;
+        setRotatingHint(null);
+      }
       if (draggingZone) {
         draggingZone = null;
         controls.enabled = true;
@@ -547,7 +617,10 @@ export const Office3DViewer: React.FC<Office3DViewerProps> = ({
             onZoneTransform?.(selZone, selZone.posX || 0, selZone.posZ || 0, nextDeg);
           };
           return (
-            <Space size={2}>
+            <Space size={4}>
+              <Tag color="blue" style={{ marginRight: 0 }}>
+                {Math.round(selZone.rotationDeg || 0)}°
+              </Tag>
               <Button
                 size="small"
                 icon={<RotateLeftOutlined />}
@@ -564,6 +637,28 @@ export const Office3DViewer: React.FC<Office3DViewerProps> = ({
           );
         })()}
       </div>
+
+      {/* 拖动旋转手柄时的实时角度指示浮窗 */}
+      {rotatingHint && (
+        <div
+          style={{
+            position: 'absolute',
+            left: Math.min(rotatingHint.x + 14, (containerRef.current?.clientWidth || 600) - 210),
+            top: Math.max(12, rotatingHint.y - 16),
+            pointerEvents: 'none',
+            background: '#0284c7',
+            color: '#ffffff',
+            borderRadius: 6,
+            padding: '5px 10px',
+            fontSize: 12,
+            fontWeight: 600,
+            boxShadow: '0 6px 18px rgba(2, 132, 199, 0.35)',
+            zIndex: 12,
+          }}
+        >
+          旋转角度: {rotatingHint.deg}°（按住 Shift 15° 吸附）
+        </div>
+      )}
 
       {hover && (
         <div
@@ -584,6 +679,16 @@ export const Office3DViewer: React.FC<Office3DViewerProps> = ({
             zIndex: 10,
           }}
         >
+          {hover.meta.kind === 'rotateHandle' && hover.meta.zone && (
+            <div>
+              <div style={{ fontWeight: 600, color: '#0284c7', marginBottom: 2 }}>
+                旋转手柄 · {hover.meta.zone.name}
+              </div>
+              <div style={{ color: '#475569' }}>
+                按住左键任意角度旋转（按住 Shift 15° 吸附）
+              </div>
+            </div>
+          )}
           {hover.meta.kind === 'seat' && hover.meta.zone && (
             <div>
               <div style={{ fontWeight: 600, marginBottom: 4 }}>

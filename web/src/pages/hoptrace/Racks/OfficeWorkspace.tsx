@@ -693,15 +693,13 @@ export const OfficeWorkspace: React.FC<OfficeWorkspaceProps> = ({
         </Row>
         <Row gutter={12}>
           <Col span={12}>
-            <ProFormSelect
+            <ProFormDigit
               name="rotationDeg"
-              label="水平旋转朝向"
-              options={[
-                { label: '0°（正向朝南）', value: 0 },
-                { label: '90°（顺时针转 90°）', value: 90 },
-                { label: '180°（反向朝北）', value: 180 },
-                { label: '270°（逆时针转 90°）', value: 270 },
-              ]}
+              label="水平旋转角度 (0° ~ 359°)"
+              min={0}
+              max={359}
+              extra="也可在 3D 视图中选中区域后直接拖动蓝色旋转手柄任意角度旋转"
+              fieldProps={{ precision: 0, addonAfter: '°' }}
             />
           </Col>
           <Col span={12}>

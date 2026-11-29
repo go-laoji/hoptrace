@@ -21,7 +21,7 @@ export interface OfficeCableMeta {
 }
 
 export interface OfficePickMeta {
-  kind: 'zone' | 'seat' | 'cable' | 'hub';
+  kind: 'zone' | 'seat' | 'cable' | 'hub' | 'rotateHandle';
   zone?: OfficeZone;
   row?: number;
   col?: number;
@@ -301,6 +301,47 @@ export function buildOfficeSceneGraph(
     const borderWire = new THREE.LineSegments(borderGeo, borderMat);
     borderWire.position.set(0, 0.02, 0);
     zGroup.add(borderWire);
+
+    // 选中区域时：在前方渲染 3D 任意角度旋转拖拽手柄（旋转环 + 拖拽球柄）
+    if (isZoneSelected) {
+      const handleDist = b.d / 2 + 0.58;
+      const ringRadius = Math.hypot(b.w / 2, b.d / 2) + 0.22;
+      const ringGeo = trackGeo(new THREE.RingGeometry(ringRadius - 0.025, ringRadius + 0.025, 48));
+      const ringMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          color: '#0284c7',
+          transparent: true,
+          opacity: 0.35,
+          side: THREE.DoubleSide,
+        }),
+      );
+      const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+      ringMesh.rotation.x = -Math.PI / 2;
+      ringMesh.position.set(0, 0.025, 0);
+      zGroup.add(ringMesh);
+
+      const stemGeo = trackGeo(new THREE.BoxGeometry(0.05, 0.04, 0.56));
+      const stemMat = trackMat(new THREE.MeshBasicMaterial({ color: '#0284c7' }));
+      const stemMesh = new THREE.Mesh(stemGeo, stemMat);
+      stemMesh.position.set(0, 0.05, b.d / 2 + 0.28);
+      zGroup.add(stemMesh);
+
+      const knobGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.18, 0.1, 24));
+      const knobMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: '#0284c7',
+          emissive: '#38bdf8',
+          emissiveIntensity: 0.35,
+          roughness: 0.25,
+          metalness: 0.2,
+        }),
+      );
+      const knobMesh = new THREE.Mesh(knobGeo, knobMat);
+      knobMesh.position.set(0, 0.08, handleDist);
+      knobMesh.userData = { kind: 'rotateHandle', zone: z } as OfficePickMeta;
+      zGroup.add(knobMesh);
+      pickables.push(knobMesh);
+    }
 
     // 区域铭牌
     if (opts.showLabels !== false) {
