@@ -179,7 +179,7 @@ const SitesPage: React.FC = () => {
           key="racks"
           onClick={() => history.push(`/racks?siteId=${encodeURIComponent(r.id)}`)}
         >
-          <DatabaseOutlined /> 机柜
+          <DatabaseOutlined /> {r.type === 'office' ? '3D工位' : '3D机柜'}
         </a>,
         <a key="devs" onClick={() => setManagingSite(r)}>
           <ClusterOutlined /> 设备

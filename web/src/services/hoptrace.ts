@@ -904,3 +904,100 @@ export const unmountRackEndpoint = (rackId: string, endpointId: string) =>
 
 export const getRackScene = (params?: { siteId?: string; rackId?: string }) =>
   request<RackScene>('/api/v1/rack-scene', { params });
+
+// ---------- 办公区 3D 工位与房间布局管理 ----------
+
+export interface OfficeZone {
+  id: string;
+  siteId: string;
+  siteName: string;
+  name: string;
+  code: string;
+  kind: 'open_zone' | 'room' | 'closet' | string;
+  rows: number;
+  cols: number;
+  posX: number;
+  posZ: number;
+  widthM: number;
+  depthM: number;
+  color: string;
+  description: string;
+  seatCount: number;
+  assignedCount: number;
+  createdAt: string;
+}
+
+export interface OfficeSeat {
+  id: string;
+  siteId: string;
+  zoneId: string;
+  row: number;
+  col: number;
+  label: string;
+  endpointId: string;
+  deviceId: string;
+  remark: string;
+}
+
+export interface OfficeScene {
+  zones: OfficeZone[];
+  seats: OfficeSeat[];
+  endpoints: Endpoint[];
+  devices: Device[];
+}
+
+export const listOfficeZones = (siteId: string) =>
+  request<{ items: OfficeZone[] }>('/api/v1/office-zones', { params: { siteId } });
+
+export const createOfficeZone = (data: {
+  siteId: string;
+  name: string;
+  code?: string;
+  kind?: 'open_zone' | 'room' | 'closet' | string;
+  rows?: number;
+  cols?: number;
+  posX?: number;
+  posZ?: number;
+  widthM?: number;
+  depthM?: number;
+  color?: string;
+  description?: string;
+}) => request<OfficeZone>('/api/v1/office-zones', { method: 'POST', data });
+
+export const updateOfficeZone = (
+  id: string,
+  data: {
+    name: string;
+    code?: string;
+    kind?: 'open_zone' | 'room' | 'closet' | string;
+    rows?: number;
+    cols?: number;
+    posX?: number;
+    posZ?: number;
+    widthM?: number;
+    depthM?: number;
+    color?: string;
+    description?: string;
+  },
+) => request<OfficeZone>(`/api/v1/office-zones/${id}`, { method: 'PUT', data });
+
+export const deleteOfficeZone = (id: string) =>
+  request(`/api/v1/office-zones/${id}`, { method: 'DELETE' });
+
+export const assignOfficeSeat = (
+  zoneId: string,
+  data: {
+    row: number;
+    col: number;
+    label?: string;
+    endpointId?: string;
+    deviceId?: string;
+    remark?: string;
+  },
+) => request<OfficeSeat>(`/api/v1/office-zones/${zoneId}/seats/assign`, { method: 'POST', data });
+
+export const clearOfficeSeat = (zoneId: string, row: number, col: number) =>
+  request(`/api/v1/office-zones/${zoneId}/seats/${row}/${col}`, { method: 'DELETE' });
+
+export const getOfficeScene = (siteId: string) =>
+  request<OfficeScene>('/api/v1/office-scene', { params: { siteId } });

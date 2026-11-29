@@ -42,6 +42,7 @@ import {
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import DevicePortPanel from '@/components/DevicePortPanel';
 import { type CameraPreset, Rack3DViewer } from '@/components/Rack3D';
+import OfficeWorkspace from './OfficeWorkspace';
 import {
   createRack,
   deleteRack,
@@ -321,6 +322,28 @@ const RacksPage: React.FC = () => {
     return allEndpoints.filter((e) => e.rackable || e.type === 'server');
   }, [allEndpoints, showAllEndpoints]);
 
+  const currentSite = useMemo(
+    () => sites.find((s) => s.id === siteId) || null,
+    [sites, siteId],
+  );
+
+  // 当选中区域类型为“办公区”时，自动切换为 3D 工位与小房间布局视图（不允许再建机柜）
+  if (currentSite?.type === 'office') {
+    return (
+      <OfficeWorkspace
+        site={currentSite}
+        sites={sites}
+        onChangeSite={(v) => {
+          setSiteId(v);
+          setSelectedRackId(null);
+          setSelectedDeviceId(null);
+        }}
+        allEndpoints={allEndpoints}
+        allDevices={allDevices}
+      />
+    );
+  }
+
   return (
     <div
       className="racks-fullpage"
@@ -378,7 +401,10 @@ const RacksPage: React.FC = () => {
               setSelectedRackId(null);
               setSelectedDeviceId(null);
             }}
-            options={sites.map((s) => ({ label: s.name, value: s.id }))}
+            options={sites.map((s) => ({
+              label: `${s.name} (${s.type === 'office' ? '办公区·工位' : '机房·机柜'})`,
+              value: s.id,
+            }))}
           />
           <Select
             allowClear
@@ -1197,9 +1223,11 @@ const RacksPage: React.FC = () => {
       >
         <ProFormSelect
           name="siteId"
-          label="所属机房/办公区"
-          options={sites.map((s) => ({ label: s.name, value: s.id }))}
-          placeholder="可选，绑定到机房便于多机柜分组"
+          label="所属机房"
+          options={sites
+            .filter((s) => s.type !== 'office')
+            .map((s) => ({ label: s.name, value: s.id }))}
+          placeholder="可选，仅机房/园区/分支支持添加机柜（办公区请使用工位视图）"
         />
         <Row gutter={12}>
           <Col span={14}>
