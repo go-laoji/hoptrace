@@ -1,4 +1,4 @@
-import { DownloadOutlined, UploadOutlined, WifiOutlined } from '@ant-design/icons';
+import { CheckCircleOutlined, DeleteOutlined, DownloadOutlined, UploadOutlined, WifiOutlined } from '@ant-design/icons';
 import {
   type ActionType,
   ModalForm,
@@ -35,6 +35,47 @@ const EndpointsPage: React.FC = () => {
   const [editing, setEditing] = useState<Endpoint | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importCsv, setImportCsv] = useState('');
+  const [selectedRows, setSelectedRows] = useState<Endpoint[]>([]);
+  const [batchLoading, setBatchLoading] = useState(false);
+
+  const handleBatchTrust = async (rows: Endpoint[], onCleanSelected: () => void) => {
+    if (rows.length === 0) return;
+    setBatchLoading(true);
+    try {
+      await Promise.all(
+        rows.map((r) =>
+          updateEndpoint(r.id, {
+            name: r.name,
+            owner: r.owner,
+            tags: r.tags || [],
+            trust: 'trusted',
+            type: r.typeManual ? r.type : '',
+            remark: r.remark,
+          }),
+        ),
+      );
+      message.success(`已批量信任 ${rows.length} 台终端`);
+      onCleanSelected();
+      setSelectedRows([]);
+      actionRef.current?.reload();
+    } finally {
+      setBatchLoading(false);
+    }
+  };
+
+  const handleBatchDelete = async (rows: Endpoint[], onCleanSelected: () => void) => {
+    if (rows.length === 0) return;
+    setBatchLoading(true);
+    try {
+      await Promise.all(rows.map((r) => deleteEndpoint(r.id)));
+      message.success(`已批量删除 ${rows.length} 台终端`);
+      onCleanSelected();
+      setSelectedRows([]);
+      actionRef.current?.reload();
+    } finally {
+      setBatchLoading(false);
+    }
+  };
 
   useEffect(() => {
     listSites().then((r) => setSites(r.items || [])).catch(() => {});
@@ -225,6 +266,40 @@ const EndpointsPage: React.FC = () => {
                 rowKey="id"
                 columns={columns}
                 search={{ labelWidth: 'auto' }}
+                rowSelection={{
+                  selectedRowKeys: selectedRows.map((r) => r.id),
+                  onChange: (_, rows) => setSelectedRows(rows),
+                  preserveSelectedRowKeys: false,
+                }}
+                tableAlertOptionRender={({ selectedRows: rows, onCleanSelected }) => (
+                  <Space size={12}>
+                    <Button
+                      size="small"
+                      type="primary"
+                      icon={<CheckCircleOutlined />}
+                      loading={batchLoading}
+                      onClick={() => handleBatchTrust(rows, onCleanSelected)}
+                    >
+                      批量信任 ({rows.length})
+                    </Button>
+                    <Popconfirm
+                      title={`确认批量删除已选中的 ${rows.length} 台终端记录？`}
+                      onConfirm={() => handleBatchDelete(rows, onCleanSelected)}
+                    >
+                      <Button size="small" danger icon={<DeleteOutlined />} loading={batchLoading}>
+                        批量删除 ({rows.length})
+                      </Button>
+                    </Popconfirm>
+                    <a
+                      onClick={() => {
+                        onCleanSelected();
+                        setSelectedRows([]);
+                      }}
+                    >
+                      取消选择
+                    </a>
+                  </Space>
+                )}
                 toolBarRender={() => [
                   <Button
                     key="import"
