@@ -61,6 +61,7 @@ message OfficeZone {
   int32 seat_count = 15;
   int32 assigned_count = 16;
   int64 created_at = 17;
+  double rotation_deg = 18; // 水平旋转角度(度, 如 0/90/180/270)
 }
 
 message OfficeSeat {
@@ -96,6 +97,7 @@ message CreateOfficeZoneRequest {
   double depth_m = 10;
   string color = 11;
   string description = 12;
+  double rotation_deg = 13;
 }
 
 message UpdateOfficeZoneRequest {
@@ -111,6 +113,7 @@ message UpdateOfficeZoneRequest {
   double depth_m = 10;
   string color = 11;
   string description = 12;
+  double rotation_deg = 13;
 }
 
 message DeleteOfficeZoneRequest {

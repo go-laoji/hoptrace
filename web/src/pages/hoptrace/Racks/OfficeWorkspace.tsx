@@ -162,6 +162,28 @@ export const OfficeWorkspace: React.FC<OfficeWorkspaceProps> = ({
     setSeatModalOpen(true);
   }, []);
 
+  const handleZoneTransform = useCallback(
+    async (zone: OfficeZone, posX: number, posZ: number, rotationDeg: number) => {
+      await updateOfficeZone(zone.id, {
+        name: zone.name,
+        code: zone.code,
+        kind: zone.kind,
+        rows: zone.rows,
+        cols: zone.cols,
+        posX,
+        posZ,
+        rotationDeg,
+        widthM: zone.widthM,
+        depthM: zone.depthM,
+        color: zone.color,
+        description: zone.description,
+      });
+      message.success(`已更新「${zone.name}」布局 (${posX}m, ${posZ}m · ${rotationDeg}°)`);
+      await loadScene();
+    },
+    [loadScene],
+  );
+
   const handleResetView = () => {
     setSelectedZoneId(null);
     setSelectedSeatKey(null);
@@ -343,6 +365,7 @@ export const OfficeWorkspace: React.FC<OfficeWorkspaceProps> = ({
               presetVersion={presetVersion}
               onSelectZone={(z) => setSelectedZoneId(z?.id || null)}
               onSelectSeat={(zone, row, col, seat) => openSeatModal(zone, row, col, seat)}
+              onZoneTransform={handleZoneTransform}
             />
           )}
         </div>
@@ -586,6 +609,7 @@ export const OfficeWorkspace: React.FC<OfficeWorkspaceProps> = ({
                 cols: editingZone.cols,
                 posX: editingZone.posX,
                 posZ: editingZone.posZ,
+                rotationDeg: editingZone.rotationDeg || 0,
                 color: editingZone.color || '#3b82f6',
                 description: editingZone.description,
               }
@@ -595,6 +619,7 @@ export const OfficeWorkspace: React.FC<OfficeWorkspaceProps> = ({
                 cols: 4,
                 posX: scene.zones.length * 7,
                 posZ: 0,
+                rotationDeg: 0,
                 color: '#3b82f6',
               }
         }
@@ -608,6 +633,7 @@ export const OfficeWorkspace: React.FC<OfficeWorkspaceProps> = ({
               cols: Number(vals.cols || 1),
               posX: Number(vals.posX || 0),
               posZ: Number(vals.posZ || 0),
+              rotationDeg: Number(vals.rotationDeg || 0),
               color: vals.color,
               description: vals.description || '',
             });
@@ -622,6 +648,7 @@ export const OfficeWorkspace: React.FC<OfficeWorkspaceProps> = ({
               cols: Number(vals.cols || 1),
               posX: Number(vals.posX || 0),
               posZ: Number(vals.posZ || 0),
+              rotationDeg: Number(vals.rotationDeg || 0),
               color: vals.color,
               description: vals.description || '',
             });
@@ -664,7 +691,23 @@ export const OfficeWorkspace: React.FC<OfficeWorkspaceProps> = ({
             <ProFormDigit name="posZ" label="平面 Z (米)" min={-50} max={50} />
           </Col>
         </Row>
-        <ProFormSelect name="color" label="区域配色" options={ZONE_COLOR_OPTIONS} />
+        <Row gutter={12}>
+          <Col span={12}>
+            <ProFormSelect
+              name="rotationDeg"
+              label="水平旋转朝向"
+              options={[
+                { label: '0°（正向朝南）', value: 0 },
+                { label: '90°（顺时针转 90°）', value: 90 },
+                { label: '180°（反向朝北）', value: 180 },
+                { label: '270°（逆时针转 90°）', value: 270 },
+              ]}
+            />
+          </Col>
+          <Col span={12}>
+            <ProFormSelect name="color" label="区域配色" options={ZONE_COLOR_OPTIONS} />
+          </Col>
+        </Row>
         <ProFormTextArea name="description" label="备注" fieldProps={{ rows: 2 }} />
       </ModalForm>
 

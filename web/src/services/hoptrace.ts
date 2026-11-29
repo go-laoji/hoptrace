@@ -918,6 +918,7 @@ export interface OfficeZone {
   cols: number;
   posX: number;
   posZ: number;
+  rotationDeg?: number;
   widthM: number;
   depthM: number;
   color: string;
@@ -958,6 +959,7 @@ export const createOfficeZone = (data: {
   cols?: number;
   posX?: number;
   posZ?: number;
+  rotationDeg?: number;
   widthM?: number;
   depthM?: number;
   color?: string;
@@ -974,6 +976,7 @@ export const updateOfficeZone = (
     cols?: number;
     posX?: number;
     posZ?: number;
+    rotationDeg?: number;
     widthM?: number;
     depthM?: number;
     color?: string;

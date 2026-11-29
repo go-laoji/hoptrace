@@ -31,10 +31,18 @@ export interface OfficePickMeta {
   cable?: OfficeCableMeta;
 }
 
+export interface ZoneGroupHandle {
+  group: THREE.Group;
+  zone: OfficeZone;
+  offX: number;
+  offZ: number;
+}
+
 export interface BuiltOfficeScene {
   root: THREE.Group;
   pickables: THREE.Object3D[];
   zoneCenters: Map<string, THREE.Vector3>;
+  zoneGroups: Map<string, ZoneGroupHandle>;
   boundsCenter: THREE.Vector3;
   boundsRadius: number;
   dispose: () => void;
@@ -126,6 +134,7 @@ export function buildOfficeSceneGraph(
   const root = new THREE.Group();
   const pickables: THREE.Object3D[] = [];
   const zoneCenters = new Map<string, THREE.Vector3>();
+  const zoneGroups = new Map<string, ZoneGroupHandle>();
 
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
@@ -259,8 +268,17 @@ export function buildOfficeSceneGraph(
     zoneCenters.set(z.id, new THREE.Vector3(cx, 0.8, cz));
 
     const zGroup = new THREE.Group();
+    const rotRad = -((z.rotationDeg || 0) * Math.PI) / 180;
     zGroup.position.set(cx, 0, cz);
+    zGroup.rotation.y = rotRad;
     root.add(zGroup);
+    zoneGroups.set(z.id, { group: zGroup, zone: z, offX, offZ });
+
+    const toWorldXZ = (lx: number, lz: number): [number, number] => {
+      const cos = Math.cos(rotRad);
+      const sin = Math.sin(rotRad);
+      return [cx + lx * cos + lz * sin, cz - lx * sin + lz * cos];
+    };
 
     // 区域地毯/地面
     const matColor = new THREE.Color(accent).lerp(new THREE.Color('#ffffff'), 0.84);
@@ -448,9 +466,11 @@ export function buildOfficeSceneGraph(
           deskGroup.add(led);
 
           const label = seat?.label || `${z.code || 'Z'}-${r}-${String(c).padStart(2, '0')}`;
+          const [wx, wz] = toWorldXZ(dx, dz - DESK_D / 2 + 0.06);
+          const [, rowWz] = toWorldXZ(dx, dz - DESK_D / 2 - 0.12);
           cableAnchors.push({
-            deskPos: new THREE.Vector3(cx + dx, DESK_H - 0.04, cz + dz - DESK_D / 2 + 0.06),
-            rowZ: cz + dz - DESK_D / 2 - 0.12,
+            deskPos: new THREE.Vector3(wx, DESK_H - 0.04, wz),
+            rowZ: rowWz,
             zoneEdgeZ: cz - b.d / 2 - 0.22,
             seatLabel: label,
             endpoint: ep,
@@ -561,6 +581,7 @@ export function buildOfficeSceneGraph(
     root,
     pickables,
     zoneCenters,
+    zoneGroups,
     boundsCenter: sphere.center,
     boundsRadius: Math.max(2.5, sphere.radius),
     dispose: () => {

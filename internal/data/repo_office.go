@@ -21,6 +21,7 @@ type OfficeZonePO struct {
 	Cols        int
 	PosX        float64
 	PosZ        float64
+	RotationDeg float64
 	WidthM      float64
 	DepthM      float64
 	Color       string `gorm:"size:32"`
@@ -59,6 +60,7 @@ func officeZoneToPO(z *biz.OfficeZone) *OfficeZonePO {
 		Cols:        z.Cols,
 		PosX:        z.PosX,
 		PosZ:        z.PosZ,
+		RotationDeg: z.RotationDeg,
 		WidthM:      z.WidthM,
 		DepthM:      z.DepthM,
 		Color:       z.Color,
@@ -78,6 +80,7 @@ func officeZoneToBiz(p *OfficeZonePO) *biz.OfficeZone {
 		Cols:        p.Cols,
 		PosX:        p.PosX,
 		PosZ:        p.PosZ,
+		RotationDeg: p.RotationDeg,
 		WidthM:      p.WidthM,
 		DepthM:      p.DepthM,
 		Color:       p.Color,
@@ -204,9 +207,10 @@ func (r *officeRepo) UpdateZone(ctx context.Context, z *biz.OfficeZone) (*biz.Of
 			"kind":        z.Kind,
 			"rows":        z.Rows,
 			"cols":        z.Cols,
-			"pos_x":       z.PosX,
-			"pos_z":       z.PosZ,
-			"width_m":     z.WidthM,
+			"pos_x":        z.PosX,
+			"pos_z":        z.PosZ,
+			"rotation_deg": z.RotationDeg,
+			"width_m":      z.WidthM,
 			"depth_m":     z.DepthM,
 			"color":       z.Color,
 			"description": z.Description,

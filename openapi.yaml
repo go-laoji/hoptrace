@@ -1918,6 +1918,9 @@ components:
                     type: string
                 description:
                     type: string
+                rotationDeg:
+                    type: number
+                    format: double
         hoptrace.v1.CreateRackRequest:
             type: object
             properties:
@@ -2818,6 +2821,9 @@ components:
                     format: int32
                 createdAt:
                     type: string
+                rotationDeg:
+                    type: number
+                    format: double
         hoptrace.v1.PathHop:
             type: object
             properties:
@@ -3341,6 +3347,9 @@ components:
                     type: string
                 description:
                     type: string
+                rotationDeg:
+                    type: number
+                    format: double
         hoptrace.v1.UpdateRackRequest:
             type: object
             properties:

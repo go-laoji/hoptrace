@@ -1,10 +1,11 @@
-import { Segmented, Tag } from 'antd';
+import { RotateLeftOutlined, RotateRightOutlined } from '@ant-design/icons';
+import { Button, Segmented, Space, Tag } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { Endpoint, OfficeScene, OfficeSeat, OfficeZone } from '@/services/hoptrace';
 import type { CameraPreset } from '@/components/Rack3D';
-import { buildOfficeSceneGraph, type BuiltOfficeScene, type OfficePickMeta } from './sceneBuilder';
+import { buildOfficeSceneGraph, type BuiltOfficeScene, type OfficePickMeta, type ZoneGroupHandle } from './sceneBuilder';
 
 export interface Office3DViewerProps {
   sceneData: OfficeScene;
@@ -17,6 +18,7 @@ export interface Office3DViewerProps {
   presetVersion?: number;
   onSelectZone?: (zone: OfficeZone | null) => void;
   onSelectSeat?: (zone: OfficeZone, row: number, col: number, seat?: OfficeSeat, endpoint?: Endpoint) => void;
+  onZoneTransform?: (zone: OfficeZone, posX: number, posZ: number, rotationDeg: number) => void;
 }
 
 interface HoverState {
@@ -36,10 +38,11 @@ export const Office3DViewer: React.FC<Office3DViewerProps> = ({
   presetVersion = 0,
   onSelectZone,
   onSelectSeat,
+  onZoneTransform,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [hover, setHover] = useState<HoverState | null>(null);
-  const [dragMode, setDragMode] = useState<'rotate' | 'pan'>('rotate');
+  const [dragMode, setDragMode] = useState<'rotate' | 'pan' | 'layout'>('rotate');
   const [spacePressed, setSpacePressed] = useState(false);
 
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -48,11 +51,11 @@ export const Office3DViewer: React.FC<Office3DViewerProps> = ({
   const targetCamRef = useRef<THREE.Vector3 | null>(null);
   const targetLookRef = useRef<THREE.Vector3 | null>(null);
   const requestRenderRef = useRef<() => void>(() => {});
-  const dragModeRef = useRef<'rotate' | 'pan'>('rotate');
+  const dragModeRef = useRef<'rotate' | 'pan' | 'layout'>('rotate');
   dragModeRef.current = dragMode;
 
-  const callbacksRef = useRef({ onSelectZone, onSelectSeat });
-  callbacksRef.current = { onSelectZone, onSelectSeat };
+  const callbacksRef = useRef({ onSelectZone, onSelectSeat, onZoneTransform });
+  callbacksRef.current = { onSelectZone, onSelectSeat, onZoneTransform };
 
   useEffect(() => {
     const el = containerRef.current;
@@ -256,11 +259,27 @@ export const Office3DViewer: React.FC<Office3DViewerProps> = ({
 
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
+    const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const hitFloorPoint = new THREE.Vector3();
     let downPos = { x: 0, y: 0 };
     let isDown = false;
     let hasHover = false;
     let moveRaf = 0;
     let lastEvt: PointerEvent | null = null;
+    let draggingZone: {
+      handle: ZoneGroupHandle;
+      offsetX: number;
+      offsetZ: number;
+      moved: boolean;
+    } | null = null;
+
+    const getFloorHit = (clientX: number, clientY: number): THREE.Vector3 | null => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      return raycaster.ray.intersectPlane(groundPlane, hitFloorPoint) ? hitFloorPoint.clone() : null;
+    };
 
     const pickMeta = (clientX: number, clientY: number): OfficePickMeta | null => {
       const built = builtRef.current;
@@ -286,7 +305,7 @@ export const Office3DViewer: React.FC<Office3DViewerProps> = ({
       const rect = el.getBoundingClientRect();
       const meta = pickMeta(e.clientX, e.clientY);
       if (meta) {
-        renderer.domElement.style.cursor = 'pointer';
+        renderer.domElement.style.cursor = dragModeRef.current === 'layout' && meta.zone ? 'move' : 'pointer';
         hasHover = true;
         setHover({ x: e.clientX - rect.left, y: e.clientY - rect.top, meta });
       } else {
@@ -299,6 +318,18 @@ export const Office3DViewer: React.FC<Office3DViewerProps> = ({
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      if (draggingZone) {
+        const pt = getFloorHit(e.clientX, e.clientY);
+        if (pt) {
+          // 0.25 米网格吸附，拖拽对齐更整齐
+          const nx = Math.round((pt.x + draggingZone.offsetX) * 4) / 4;
+          const nz = Math.round((pt.z + draggingZone.offsetZ) * 4) / 4;
+          draggingZone.handle.group.position.set(nx, 0, nz);
+          draggingZone.moved = true;
+          requestRender();
+        }
+        return;
+      }
       if (isDown) return;
       lastEvt = e;
       if (!moveRaf) moveRaf = requestAnimationFrame(handleMove);
@@ -312,21 +343,65 @@ export const Office3DViewer: React.FC<Office3DViewerProps> = ({
         hasHover = false;
         setHover(null);
       }
+
+      // 布局调整模式下：左键按住任意区域/房间即可直接在地面拖动位置
+      if (dragModeRef.current === 'layout' && e.button === 0) {
+        const meta = pickMeta(e.clientX, e.clientY);
+        const zone = meta?.zone;
+        const handle = zone ? builtRef.current?.zoneGroups.get(zone.id) : undefined;
+        if (zone && handle) {
+          const pt = getFloorHit(e.clientX, e.clientY);
+          if (pt) {
+            draggingZone = {
+              handle,
+              offsetX: handle.group.position.x - pt.x,
+              offsetZ: handle.group.position.z - pt.z,
+              moved: false,
+            };
+            controls.enabled = false;
+            renderer.domElement.style.cursor = 'grabbing';
+            callbacksRef.current.onSelectZone?.(zone);
+          }
+        }
+      }
     };
     const onPointerUp = (e: PointerEvent) => {
       isDown = false;
+      if (draggingZone) {
+        const { handle, moved } = draggingZone;
+        draggingZone = null;
+        controls.enabled = true;
+        renderer.domElement.style.cursor = 'move';
+        if (moved) {
+          const persistedX = Math.round((handle.group.position.x + handle.offX) * 4) / 4;
+          const persistedZ = Math.round((handle.group.position.z + handle.offZ) * 4) / 4;
+          callbacksRef.current.onZoneTransform?.(
+            handle.zone,
+            persistedX,
+            persistedZ,
+            handle.zone.rotationDeg || 0,
+          );
+          return;
+        }
+      }
       if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 5) return;
       const meta = pickMeta(e.clientX, e.clientY);
       if (!meta) return;
       if (meta.kind === 'seat' && meta.zone && meta.row && meta.col) {
         callbacksRef.current.onSelectZone?.(meta.zone);
-        callbacksRef.current.onSelectSeat?.(meta.zone, meta.row, meta.col, meta.seat, meta.endpoint);
+        if (dragModeRef.current !== 'layout') {
+          callbacksRef.current.onSelectSeat?.(meta.zone, meta.row, meta.col, meta.seat, meta.endpoint);
+        }
       } else if (meta.kind === 'zone' && meta.zone) {
         callbacksRef.current.onSelectZone?.(meta.zone);
       }
     };
     const onPointerLeave = () => {
       isDown = false;
+      if (draggingZone) {
+        draggingZone = null;
+        controls.enabled = true;
+      }
       if (hasHover) {
         hasHover = false;
         setHover(null);
@@ -444,22 +519,50 @@ export const Office3DViewer: React.FC<Office3DViewerProps> = ({
           right: 12,
           top: 12,
           zIndex: 8,
-          background: 'rgba(255, 255, 255, 0.92)',
+          background: 'rgba(255, 255, 255, 0.94)',
           border: '1px solid #cbd5e1',
           borderRadius: 6,
-          padding: 3,
+          padding: 4,
           boxShadow: '0 2px 8px rgba(15, 23, 42, 0.08)',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 6,
         }}
       >
         <Segmented
           size="small"
           value={spacePressed ? 'pan' : dragMode}
-          onChange={(v) => setDragMode(v as 'rotate' | 'pan')}
+          onChange={(v) => setDragMode(v as 'rotate' | 'pan' | 'layout')}
           options={[
             { label: '左键旋转', value: 'rotate' },
             { label: '左键平移', value: 'pan' },
+            { label: '拖动区域布局', value: 'layout' },
           ]}
         />
+        {selectedZoneId && (() => {
+          const selZone = (sceneData.zones || []).find((z) => z.id === selectedZoneId);
+          if (!selZone) return null;
+          const rotateBy = (delta: number) => {
+            const nextDeg = (((selZone.rotationDeg || 0) + delta) % 360 + 360) % 360;
+            onZoneTransform?.(selZone, selZone.posX || 0, selZone.posZ || 0, nextDeg);
+          };
+          return (
+            <Space size={2}>
+              <Button
+                size="small"
+                icon={<RotateLeftOutlined />}
+                title="逆时针旋转 90°"
+                onClick={() => rotateBy(-90)}
+              />
+              <Button
+                size="small"
+                icon={<RotateRightOutlined />}
+                title="顺时针旋转 90°"
+                onClick={() => rotateBy(90)}
+              />
+            </Space>
+          );
+        })()}
       </div>
 
       {hover && (

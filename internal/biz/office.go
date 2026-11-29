@@ -26,6 +26,7 @@ type OfficeZone struct {
 	Cols          int
 	PosX          float64
 	PosZ          float64
+	RotationDeg   float64
 	WidthM        float64
 	DepthM        float64
 	Color         string
@@ -170,6 +171,7 @@ func (uc *OfficeUsecase) UpdateZone(ctx context.Context, z *OfficeZone) (*Office
 	cur.Cols = cols
 	cur.PosX = z.PosX
 	cur.PosZ = z.PosZ
+	cur.RotationDeg = z.RotationDeg
 	cur.WidthM = z.WidthM
 	cur.DepthM = z.DepthM
 	if strings.TrimSpace(z.Color) != "" {
