@@ -33,10 +33,19 @@
 ### 总览仪表盘
 ![总览仪表盘](docs/screenshots/dashboard.png)
 
-### 交互式网络拓扑（支持展开全部终端、防遮挡重绘、路径追踪）
+### 机柜与 3D 可视化（多机柜结构化走线、40G/10G 光纤与服务器接入）
+![机柜与 3D 视图](docs/screenshots/racks-3d.png)
+
+### 3D 机柜端口级细节与板卡背板面板
+![3D 机柜细节与背板](docs/screenshots/racks-3d-detail.png)
+
+### 交互式网络拓扑（跨机房广域网与园区网全自动发现）
 ![网络拓扑](docs/screenshots/topology.png)
 
-### 网络设备管理（多机房/办公区归属、堆叠与健康状态）
+### 多机房 / 办公区 / 分支机构管理
+![机房与办公区](docs/screenshots/sites.png)
+
+### 网络设备管理（多厂商指纹、堆叠与健康状态）
 ![网络设备管理](docs/screenshots/devices.png)
 
 ### 接入终端台账与定位（OUI 厂商识别、VLAN/端口精确定位）
