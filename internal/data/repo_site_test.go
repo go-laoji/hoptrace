@@ -98,3 +98,49 @@ func TestSiteLifecycleAndDeviceAssignment(t *testing.T) {
 		t.Fatalf("Delete site: %v", err)
 	}
 }
+
+func TestSiteAutoAssignByCIDRs(t *testing.T) {
+	ctx := context.Background()
+	d, cleanup, err := NewData(&conf.Data{
+		Database: &conf.Data_Database{Driver: "sqlite", Source: ":memory:", AutoMigrate: true},
+	}, &conf.Security{SecretKey: "test-secret"})
+	if err != nil {
+		t.Fatalf("NewData: %v", err)
+	}
+	defer cleanup()
+
+	siteUC := biz.NewSiteUsecase(NewSiteRepo(d))
+	devRepo := NewDeviceRepo(d)
+
+	d1, _ := devRepo.Create(ctx, &biz.Device{Name: "sw-a", MgmtIP: "10.10.1.10", Managed: true, Status: biz.StatusOnline})
+	d2, _ := devRepo.Create(ctx, &biz.Device{Name: "sw-b", MgmtIP: "10.10.2.10", Managed: true, Status: biz.StatusOnline})
+	d.db.Create(&EndpointPO{MAC: "aa:bb:cc:00:00:01", IP: "10.10.1.50", Status: biz.EndpointOnline, DeviceID: d1.ID})
+	d.db.Create(&EndpointPO{MAC: "aa:bb:cc:00:00:02", IP: "10.10.2.50", Status: biz.EndpointOnline, DeviceID: d2.ID})
+
+	// 新建时设置了 10.10.1.0/24，自动划入 d1 与 10.10.1.50
+	s1, err := siteUC.Create(ctx, &biz.Site{
+		Name:  "机房A",
+		Type:  biz.SiteTypeDatacenter,
+		CIDRs: []string{"10.10.1.0/24", "invalid-cidr"},
+	})
+	if err != nil {
+		t.Fatalf("Create site: %v", err)
+	}
+	if s1.DeviceCount != 1 || s1.EndpointCount != 1 {
+		t.Fatalf("expected 1 device & 1 endpoint auto-assigned on create, got dev=%d ep=%d", s1.DeviceCount, s1.EndpointCount)
+	}
+
+	// 编辑时新增 10.10.2.0/24，自动把 d2 与 10.10.2.50 也划入
+	s1Updated, err := siteUC.Update(ctx, &biz.Site{
+		ID:    s1.ID,
+		Name:  "机房A",
+		Type:  biz.SiteTypeDatacenter,
+		CIDRs: []string{"10.10.1.0/24", "10.10.2.0/24"},
+	})
+	if err != nil {
+		t.Fatalf("Update site: %v", err)
+	}
+	if s1Updated.DeviceCount != 2 || s1Updated.EndpointCount != 2 {
+		t.Fatalf("expected 2 devices & 2 endpoints auto-assigned on update, got dev=%d ep=%d", s1Updated.DeviceCount, s1Updated.EndpointCount)
+	}
+}

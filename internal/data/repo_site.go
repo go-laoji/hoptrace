@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -154,9 +155,107 @@ func (r *siteRepo) FindByName(ctx context.Context, name string) (*biz.Site, erro
 	return siteToBiz(&po), nil
 }
 
+func parseSitePrefixes(cidrs []string) []netip.Prefix {
+	out := make([]netip.Prefix, 0, len(cidrs))
+	for _, raw := range cidrs {
+		p, err := netip.ParsePrefix(strings.TrimSpace(raw))
+		if err == nil {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func ipMatchesPrefixes(ipStr string, prefixes []netip.Prefix) bool {
+	if len(prefixes) == 0 {
+		return false
+	}
+	addr, err := netip.ParseAddr(strings.TrimSpace(ipStr))
+	if err != nil {
+		return false
+	}
+	for _, p := range prefixes {
+		if p.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+// autoAssignByCIDRs 按站点关联网段自动将匹配的网络设备与终端划入该站点。
+func autoAssignByCIDRs(tx *gorm.DB, siteName string, cidrs []string) error {
+	prefixes := parseSitePrefixes(cidrs)
+	if siteName == "" || len(prefixes) == 0 {
+		return nil
+	}
+
+	var devs []DevicePO
+	if err := tx.Select("id, mgmt_ip, ips, site").Find(&devs).Error; err != nil {
+		return err
+	}
+	matchedDevIDs := make([]uint, 0)
+	for _, d := range devs {
+		if d.Site == siteName {
+			continue
+		}
+		matched := ipMatchesPrefixes(d.MgmtIP, prefixes)
+		if !matched {
+			for _, ip := range d.IPs {
+				if ipMatchesPrefixes(ip, prefixes) {
+					matched = true
+					break
+				}
+			}
+		}
+		if matched {
+			matchedDevIDs = append(matchedDevIDs, d.ID)
+		}
+	}
+	if len(matchedDevIDs) > 0 {
+		if err := tx.Model(&DevicePO{}).Where("id IN ?", matchedDevIDs).Update("site", siteName).Error; err != nil {
+			return err
+		}
+	}
+
+	var eps []EndpointPO
+	if err := tx.Select("id, ip, ips, site").Find(&eps).Error; err != nil {
+		return err
+	}
+	matchedEpIDs := make([]uint, 0)
+	for _, e := range eps {
+		if e.Site == siteName {
+			continue
+		}
+		matched := ipMatchesPrefixes(e.IP, prefixes)
+		if !matched {
+			for _, ip := range e.IPs {
+				if ipMatchesPrefixes(ip, prefixes) {
+					matched = true
+					break
+				}
+			}
+		}
+		if matched {
+			matchedEpIDs = append(matchedEpIDs, e.ID)
+		}
+	}
+	if len(matchedEpIDs) > 0 {
+		if err := tx.Model(&EndpointPO{}).Where("id IN ?", matchedEpIDs).Update("site", siteName).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (r *siteRepo) Create(ctx context.Context, s *biz.Site) (*biz.Site, error) {
 	po := siteToPO(s)
-	if err := r.data.db.WithContext(ctx).Create(po).Error; err != nil {
+	err := r.data.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(po).Error; err != nil {
+			return err
+		}
+		return autoAssignByCIDRs(tx, po.Name, s.CIDRs)
+	})
+	if err != nil {
 		return nil, err
 	}
 	out := siteToBiz(po)
@@ -186,7 +285,8 @@ func (r *siteRepo) Update(ctx context.Context, s *biz.Site, oldName string) (*bi
 				return err
 			}
 		}
-		return nil
+		// 若设置了关联网段，自动将匹配的设备与终端划入此区域
+		return autoAssignByCIDRs(tx, s.Name, s.CIDRs)
 	})
 	if err != nil {
 		return nil, err

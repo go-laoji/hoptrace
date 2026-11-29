@@ -258,16 +258,21 @@ const SitesPage: React.FC = () => {
         onOpenChange={setCreateOpen}
         modalProps={{ destroyOnHidden: true }}
         onFinish={async (vals: any) => {
-          await createSite({
+          const cidrs = parseCidrs(vals.cidrsText);
+          const created = await createSite({
             name: vals.name,
             code: vals.code,
             type: vals.type,
             address: vals.address,
             contact: vals.contact,
-            cidrs: parseCidrs(vals.cidrsText),
+            cidrs,
             description: vals.description,
           });
-          message.success('创建成功');
+          message.success(
+            cidrs.length > 0
+              ? `创建成功，已按网段自动匹配 ${created.deviceCount || 0} 台设备、${created.endpointCount || 0} 个终端`
+              : '创建成功',
+          );
           await loadSummary();
           actionRef.current?.reload();
           return true;
@@ -278,7 +283,12 @@ const SitesPage: React.FC = () => {
         <ProFormText name="code" label="编码（可选）" placeholder="例如 HQ-DC1 / BJ-OFF" />
         <ProFormText name="address" label="物理地址 / 楼层" placeholder="例如 A座3层核心机房" />
         <ProFormText name="contact" label="运维负责人 / 联系方式" placeholder="例如 张三 / 138xxxx" />
-        <ProFormText name="cidrsText" label="关联网段 CIDR（空格或逗号分隔）" placeholder="例如 192.168.140.0/24, 10.10.102.0/24" />
+        <ProFormText
+          name="cidrsText"
+          label="关联网段 CIDR（空格或逗号分隔）"
+          placeholder="例如 192.168.140.0/24, 10.10.102.0/24"
+          extra="设置网段后，保存时将自动把 IP 命中这些网段的网络设备与终端划入此区域"
+        />
         <ProFormTextArea name="description" label="备注说明" />
       </ModalForm>
 
@@ -302,16 +312,21 @@ const SitesPage: React.FC = () => {
         }
         onFinish={async (vals: any) => {
           if (!editing) return false;
-          await updateSite(editing.id, {
+          const cidrs = parseCidrs(vals.cidrsText);
+          const updated = await updateSite(editing.id, {
             name: vals.name,
             code: vals.code,
             type: vals.type,
             address: vals.address,
             contact: vals.contact,
-            cidrs: parseCidrs(vals.cidrsText),
+            cidrs,
             description: vals.description,
           });
-          message.success('已更新（若改名已同步更新名下设备归属）');
+          message.success(
+            cidrs.length > 0
+              ? `已更新，当前区域包含 ${updated.deviceCount || 0} 台设备、${updated.endpointCount || 0} 个终端`
+              : '已更新（若改名已同步更新名下设备归属）',
+          );
           setEditing(null);
           await loadSummary();
           actionRef.current?.reload();
@@ -323,7 +338,11 @@ const SitesPage: React.FC = () => {
         <ProFormText name="code" label="编码" />
         <ProFormText name="address" label="物理地址 / 楼层" />
         <ProFormText name="contact" label="运维负责人 / 联系方式" />
-        <ProFormText name="cidrsText" label="关联网段 CIDR（空格或逗号分隔）" />
+        <ProFormText
+          name="cidrsText"
+          label="关联网段 CIDR（空格或逗号分隔）"
+          extra="设置网段后，保存时将自动把 IP 命中这些网段的网络设备与终端划入此区域"
+        />
         <ProFormTextArea name="description" label="备注说明" />
       </ModalForm>
 
