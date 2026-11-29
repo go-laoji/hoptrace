@@ -853,7 +853,7 @@ export const listRacks = (params?: { siteId?: string; keyword?: string; status?:
 export const getRack = (id: string) => request<Rack>(`/api/v1/racks/${id}`);
 
 export const createRack = (data: {
-  siteId?: string;
+  siteId?: string | number;
   name: string;
   code?: string;
   row?: number;
@@ -864,12 +864,16 @@ export const createRack = (data: {
   maxPowerW?: number;
   status?: string;
   description?: string;
-}) => request<Rack>('/api/v1/racks', { method: 'POST', data });
+}) =>
+  request<Rack>('/api/v1/racks', {
+    method: 'POST',
+    data: { ...data, siteId: Number(data.siteId || 0) },
+  });
 
 export const updateRack = (
   id: string,
   data: {
-    siteId?: string;
+    siteId?: string | number;
     name: string;
     code?: string;
     row?: number;
@@ -881,23 +885,35 @@ export const updateRack = (
     status?: string;
     description?: string;
   },
-) => request<Rack>(`/api/v1/racks/${id}`, { method: 'PUT', data });
+) =>
+  request<Rack>(`/api/v1/racks/${id}`, {
+    method: 'PUT',
+    data: { ...data, siteId: Number(data.siteId || 0) },
+  });
 
 export const deleteRack = (id: string) =>
   request(`/api/v1/racks/${id}`, { method: 'DELETE' });
 
 export const mountRackDevice = (
   rackId: string,
-  data: { deviceId: string; uStart: number; uHeight: number; side?: 'front' | 'rear' },
-) => request<Device>(`/api/v1/racks/${rackId}/mount`, { method: 'POST', data });
+  data: { deviceId: string | number; uStart: number; uHeight: number; side?: 'front' | 'rear' },
+) =>
+  request<Device>(`/api/v1/racks/${rackId}/mount`, {
+    method: 'POST',
+    data: { ...data, deviceId: Number(data.deviceId || 0) },
+  });
 
 export const unmountRackDevice = (rackId: string, deviceId: string) =>
   request(`/api/v1/racks/${rackId}/devices/${deviceId}`, { method: 'DELETE' });
 
 export const mountRackEndpoint = (
   rackId: string,
-  data: { endpointId: string; uStart: number; uHeight: number; side?: 'front' | 'rear' },
-) => request<Endpoint>(`/api/v1/racks/${rackId}/mount-endpoint`, { method: 'POST', data });
+  data: { endpointId: string | number; uStart: number; uHeight: number; side?: 'front' | 'rear' },
+) =>
+  request<Endpoint>(`/api/v1/racks/${rackId}/mount-endpoint`, {
+    method: 'POST',
+    data: { ...data, endpointId: Number(data.endpointId || 0) },
+  });
 
 export const unmountRackEndpoint = (rackId: string, endpointId: string) =>
   request(`/api/v1/racks/${rackId}/endpoints/${endpointId}`, { method: 'DELETE' });
@@ -951,7 +967,7 @@ export const listOfficeZones = (siteId: string) =>
   request<{ items: OfficeZone[] }>('/api/v1/office-zones', { params: { siteId } });
 
 export const createOfficeZone = (data: {
-  siteId: string;
+  siteId: string | number;
   name: string;
   code?: string;
   kind?: 'open_zone' | 'room' | 'closet' | string;
@@ -964,7 +980,11 @@ export const createOfficeZone = (data: {
   depthM?: number;
   color?: string;
   description?: string;
-}) => request<OfficeZone>('/api/v1/office-zones', { method: 'POST', data });
+}) =>
+  request<OfficeZone>('/api/v1/office-zones', {
+    method: 'POST',
+    data: { ...data, siteId: Number(data.siteId || 0) },
+  });
 
 export const updateOfficeZone = (
   id: string,
@@ -993,11 +1013,19 @@ export const assignOfficeSeat = (
     row: number;
     col: number;
     label?: string;
-    endpointId?: string;
-    deviceId?: string;
+    endpointId?: string | number;
+    deviceId?: string | number;
     remark?: string;
   },
-) => request<OfficeSeat>(`/api/v1/office-zones/${zoneId}/seats/assign`, { method: 'POST', data });
+) =>
+  request<OfficeSeat>(`/api/v1/office-zones/${zoneId}/seats/assign`, {
+    method: 'POST',
+    data: {
+      ...data,
+      endpointId: Number(data.endpointId || 0),
+      deviceId: Number(data.deviceId || 0),
+    },
+  });
 
 export const clearOfficeSeat = (zoneId: string, row: number, col: number) =>
   request(`/api/v1/office-zones/${zoneId}/seats/${row}/${col}`, { method: 'DELETE' });
