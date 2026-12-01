@@ -25,54 +25,192 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/types/known/durationpb"
+	"gopkg.in/yaml.v3"
 )
 
 var (
 	Version = "0.1.0"
 )
 
+// AgentConfig 对应 configs/agent-config.yaml。
+type AgentConfig struct {
+	Server struct {
+		Addr  string `yaml:"addr"`
+		TLS   bool   `yaml:"tls"`
+		Token string `yaml:"token"`
+	} `yaml:"server"`
+	Agent struct {
+		Interval    string `yaml:"interval"`
+		Concurrency int    `yaml:"concurrency"`
+		LogLevel    string `yaml:"log_level"`
+		LogFormat   string `yaml:"log_format"`
+	} `yaml:"agent"`
+	Collector struct {
+		Simulate       bool   `yaml:"simulate"`
+		Timeout        string `yaml:"timeout"`
+		Retries        int    `yaml:"retries"`
+		MaxRepetitions int    `yaml:"max_repetitions"`
+		DeviceQPS      int    `yaml:"device_qps"`
+	} `yaml:"collector"`
+	Syslog struct {
+		ListenAddr string `yaml:"listen_addr"`
+	} `yaml:"syslog"`
+}
+
+func defaultAgentConfig() AgentConfig {
+	var cfg AgentConfig
+	cfg.Server.Addr = "127.0.0.1:9000"
+	cfg.Agent.Interval = "5s"
+	cfg.Agent.Concurrency = 10
+	cfg.Agent.LogLevel = "info"
+	cfg.Agent.LogFormat = "text"
+	cfg.Collector.Timeout = "3s"
+	cfg.Collector.Retries = 1
+	cfg.Collector.MaxRepetitions = 25
+	cfg.Collector.DeviceQPS = 20
+	return cfg
+}
+
+func loadAgentConfig(path string, explicit bool) (AgentConfig, error) {
+	cfg := defaultAgentConfig()
+	if strings.TrimSpace(path) != "" {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			if explicit || !os.IsNotExist(err) {
+				return cfg, fmt.Errorf("read config %s: %w", path, err)
+			}
+		} else if len(strings.TrimSpace(string(raw))) > 0 {
+			if err := yaml.Unmarshal(raw, &cfg); err != nil {
+				return cfg, fmt.Errorf("parse yaml %s: %w", path, err)
+			}
+		}
+	}
+	// 环境变量覆盖 YAML
+	if v := strings.TrimSpace(os.Getenv("HOPTRACE_AGENT_SERVER")); v != "" {
+		cfg.Server.Addr = v
+	}
+	if v := strings.TrimSpace(os.Getenv("HOPTRACE_AGENT_TOKEN")); v != "" {
+		cfg.Server.Token = v
+	}
+	if v := strings.TrimSpace(os.Getenv("HOPTRACE_AGENT_TLS")); v != "" {
+		cfg.Server.TLS = strings.EqualFold(v, "true") || v == "1"
+	}
+	if v := strings.TrimSpace(os.Getenv("HOPTRACE_AGENT_SIMULATE")); v != "" {
+		cfg.Collector.Simulate = strings.EqualFold(v, "true") || v == "1"
+	}
+	if v := strings.TrimSpace(os.Getenv("HOPTRACE_AGENT_SYSLOG_ADDR")); v != "" {
+		cfg.Syslog.ListenAddr = v
+	}
+	if v := strings.TrimSpace(os.Getenv("HOPTRACE_AGENT_INTERVAL")); v != "" {
+		cfg.Agent.Interval = v
+	}
+	return cfg, nil
+}
+
+func parseDurationOr(s string, fallback time.Duration) time.Duration {
+	if d, err := time.ParseDuration(strings.TrimSpace(s)); err == nil && d > 0 {
+		return d
+	}
+	return fallback
+}
+
+func parseLogLevel(s string) slog.Level {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "debug":
+		return slog.LevelDebug
+	case "warn", "warning":
+		return slog.LevelWarn
+	case "error":
+		return slog.LevelError
+	default:
+		return slog.LevelInfo
+	}
+}
+
 func main() {
 	var (
-		serverAddr  = flag.String("server", envOr("HOPTRACE_AGENT_SERVER", "127.0.0.1:9000"), "central HopTrace gRPC server address")
-		token       = flag.String("token", envOr("HOPTRACE_AGENT_TOKEN", ""), "agent authentication token (x-agent-token)")
-		interval    = flag.Duration("interval", 5*time.Second, "task pull interval")
-		concurrency = flag.Int("concurrency", 10, "max concurrent SNMP/SSH tasks")
-		simulate    = flag.Bool("simulate", envOr("HOPTRACE_AGENT_SIMULATE", "false") == "true", "run in simulation mode")
-		useTLS      = flag.Bool("tls", envOr("HOPTRACE_AGENT_TLS", "false") == "true", "enable TLS for gRPC connection")
-		syslogAddr  = flag.String("syslog-addr", envOr("HOPTRACE_AGENT_SYSLOG_ADDR", ""), "optional local UDP syslog listen address to forward")
+		confPath    = flag.String("conf", "configs/agent-config.yaml", "path to agent YAML config file")
+		serverAddr  = flag.String("server", "", "central HopTrace gRPC server address (overrides config)")
+		token       = flag.String("token", "", "agent authentication token (overrides config)")
+		interval    = flag.Duration("interval", 0, "task pull interval (overrides config)")
+		concurrency = flag.Int("concurrency", 0, "max concurrent SNMP/SSH tasks (overrides config)")
+		simulate    = flag.Bool("simulate", false, "run in simulation mode (overrides config)")
+		useTLS      = flag.Bool("tls", false, "enable TLS for gRPC connection (overrides config)")
+		syslogAddr  = flag.String("syslog-addr", "", "optional local UDP syslog listen address to forward (overrides config)")
 		once        = flag.Bool("once", false, "run one heartbeat+pull cycle and exit")
 	)
 	flag.Parse()
 
-	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	explicitFlags := map[string]bool{}
+	flag.Visit(func(f *flag.Flag) {
+		explicitFlags[f.Name] = true
+	})
+
+	cfg, err := loadAgentConfig(*confPath, explicitFlags["conf"])
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "hoptrace-agent config error: %v\n", err)
+		os.Exit(1)
+	}
+	if explicitFlags["server"] {
+		cfg.Server.Addr = *serverAddr
+	}
+	if explicitFlags["token"] {
+		cfg.Server.Token = *token
+	}
+	if explicitFlags["tls"] {
+		cfg.Server.TLS = *useTLS
+	}
+	if explicitFlags["interval"] && *interval > 0 {
+		cfg.Agent.Interval = interval.String()
+	}
+	if explicitFlags["concurrency"] && *concurrency > 0 {
+		cfg.Agent.Concurrency = *concurrency
+	}
+	if explicitFlags["simulate"] {
+		cfg.Collector.Simulate = *simulate
+	}
+	if explicitFlags["syslog-addr"] {
+		cfg.Syslog.ListenAddr = *syslogAddr
+	}
+
+	handlerOpts := &slog.HandlerOptions{Level: parseLogLevel(cfg.Agent.LogLevel)}
+	var handler slog.Handler = slog.NewTextHandler(os.Stdout, handlerOpts)
+	if strings.EqualFold(strings.TrimSpace(cfg.Agent.LogFormat), "json") {
+		handler = slog.NewJSONHandler(os.Stdout, handlerOpts)
+	}
+	logger := slog.New(handler)
 	slog.SetDefault(logger)
 
-	if strings.TrimSpace(*token) == "" {
-		logger.Error("agent token is required via -token or HOPTRACE_AGENT_TOKEN")
+	if strings.TrimSpace(cfg.Server.Token) == "" {
+		logger.Error("agent token is required via config (server.token), -token, or HOPTRACE_AGENT_TOKEN")
 		os.Exit(1)
 	}
 
+	pullInterval := parseDurationOr(cfg.Agent.Interval, 5*time.Second)
+	snmpTimeout := parseDurationOr(cfg.Collector.Timeout, 3*time.Second)
+	maxConc := maxInt(cfg.Agent.Concurrency, 1)
+
 	var dialOpts []grpc.DialOption
-	if *useTLS {
+	if cfg.Server.TLS {
 		dialOpts = append(dialOpts, grpc.WithTransportCredentials(credentials.NewClientTLSFromCert(nil, "")))
 	} else {
 		dialOpts = append(dialOpts, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	}
 
-	conn, err := grpc.NewClient(*serverAddr, dialOpts...)
+	conn, err := grpc.NewClient(cfg.Server.Addr, dialOpts...)
 	if err != nil {
-		logger.Error("grpc dial failed", "server", *serverAddr, "err", err)
+		logger.Error("grpc dial failed", "server", cfg.Server.Addr, "err", err)
 		os.Exit(1)
 	}
 	defer conn.Close()
 
 	client := v1.NewAgentServiceClient(conn)
 	colCfg := &conf.Collector{
-		Simulate:       *simulate,
-		Timeout:        durationpb.New(3 * time.Second),
-		Retries:        1,
-		MaxRepetitions: 25,
-		DeviceQps:      20,
+		Simulate:       cfg.Collector.Simulate,
+		Timeout:        durationpb.New(snmpTimeout),
+		Retries:        int32(maxInt(cfg.Collector.Retries, 1)),
+		MaxRepetitions: int32(maxInt(cfg.Collector.MaxRepetitions, 10)),
+		DeviceQps:      int32(maxInt(cfg.Collector.DeviceQPS, 1)),
 	}
 	collector := data.NewCollector(colCfg)
 	ctrlExec := data.NewControlExecutor(colCfg)
@@ -82,13 +220,21 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	if strings.TrimSpace(*syslogAddr) != "" {
-		go runSyslogForwarder(ctx, logger, *syslogAddr, client, *token)
+	if strings.TrimSpace(cfg.Syslog.ListenAddr) != "" {
+		go runSyslogForwarder(ctx, logger, cfg.Syslog.ListenAddr, client, cfg.Server.Token)
 	}
 
-	logger.Info("hoptrace-agent starting", "version", Version, "server", *serverAddr, "simulate", *simulate)
+	logger.Info("hoptrace-agent starting",
+		"version", Version,
+		"conf", *confPath,
+		"server", cfg.Server.Addr,
+		"tls", cfg.Server.TLS,
+		"interval", pullInterval.String(),
+		"concurrency", maxConc,
+		"simulate", cfg.Collector.Simulate,
+	)
 	authCtx := func(parent context.Context) context.Context {
-		return metadata.AppendToOutgoingContext(parent, "x-agent-token", *token)
+		return metadata.AppendToOutgoingContext(parent, "x-agent-token", cfg.Server.Token)
 	}
 
 	runCycle := func() {
@@ -106,7 +252,7 @@ func main() {
 		logger.Debug("heartbeat ok", "agent", hb.GetName(), "site", hb.GetSite())
 
 		pullCtx, cancel := context.WithTimeout(authCtx(ctx), 15*time.Second)
-		resp, err := client.PullTasks(pullCtx, &v1.PullAgentTasksRequest{MaxTasks: int32(*concurrency)})
+		resp, err := client.PullTasks(pullCtx, &v1.PullAgentTasksRequest{MaxTasks: int32(maxConc)})
 		cancel()
 		if err != nil {
 			logger.Warn("pull tasks failed", "err", err)
@@ -118,7 +264,7 @@ func main() {
 		}
 		logger.Info("pulled tasks from center", "count", len(tasks))
 
-		sem := make(chan struct{}, maxInt(*concurrency, 1))
+		sem := make(chan struct{}, maxConc)
 		var (
 			wg        sync.WaitGroup
 			snapMu    sync.Mutex
@@ -132,7 +278,7 @@ func main() {
 				defer func() { <-sem; wg.Done() }()
 				switch t.GetKind() {
 				case biz.AgentTaskPollDevice:
-					item := executePollTask(ctx, collector, t, *simulate)
+					item := executePollTask(ctx, collector, t, cfg.Collector.Simulate)
 					snapMu.Lock()
 					snapshots = append(snapshots, item)
 					snapMu.Unlock()
@@ -171,7 +317,7 @@ func main() {
 	if *once {
 		return
 	}
-	ticker := time.NewTicker(*interval)
+	ticker := time.NewTicker(pullInterval)
 	defer ticker.Stop()
 	for {
 		select {

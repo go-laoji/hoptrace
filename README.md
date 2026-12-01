@@ -238,9 +238,11 @@ docker compose up -d --build
 针对多分支机构、跨 NAT/防火墙或隔离网段场景，可在分支侧部署轻量无状态采集器 `hoptrace-agent`，通过 **单向出站 gRPC 通道** 向中心节点拉取采集/探测/管控任务并回传结果：
 
 1. 在中心 Web 界面「**远程采集器**」中注册 Agent 并复制一次性接入 Token；
-2. 在分支内网主机或容器启动 `hoptrace-agent`：
+2. 在分支内网主机或容器启动 `hoptrace-agent`（支持 `-conf` 读取 YAML 配置，或直接传参）：
    ```bash
-   ./bin/hoptrace-agent -server <中心gRPC地址>:9000 -token "<agent-token>" -concurrency 16
+   ./bin/hoptrace-agent -conf ./configs/agent-config.yaml
+   # 或命令行覆盖 Token / 地址：
+   ./bin/hoptrace-agent -conf ./configs/agent-config.yaml -server <中心gRPC地址>:9000 -token "<agent-token>"
    ```
    或使用镜像 `deploy/Dockerfile.agent` 容器化部署；
 3. 在「**网络设备**」编辑页面将分支设备绑定到该 Agent，后续轮询与写管控将自动通过 gRPC 通道路由至分支侧执行。

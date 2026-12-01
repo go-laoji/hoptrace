@@ -1,0 +1,39 @@
+# HopTrace 远程采集器 (hoptrace-agent) 配置文件
+# 启动方式: ./bin/hoptrace-agent -conf ./configs/agent-config.yaml
+# 说明: 采集目标设备与 SNMP/写凭据由中心服务端统一按需下发，Agent 端无需单独配置设备列表。
+# 优先级: 显式命令行参数 > 环境变量 (HOPTRACE_AGENT_*) > 本配置文件 > 内置默认值。
+# 安全提示: 请勿将真实 Token 提交到代码仓库，生产推荐通过环境变量 HOPTRACE_AGENT_TOKEN 注入。
+
+server:
+  # 中心 HopTrace 服务 gRPC 地址 (对应中心 config.yaml 中 server.grpc.addr)
+  addr: 127.0.0.1:9000
+  # 是否启用 TLS 加密连接中心 gRPC (生产跨公网建议设为 true)
+  tls: false
+  # 采集器认证 Token (在 Web「远程采集器」页面注册获取)
+  token: ""
+
+agent:
+  # 向中心拉取任务与上报心跳的周期
+  interval: 5s
+  # 本地并发执行 SNMP / 备份 / 管控任务的最大协程数
+  concurrency: 10
+  # 日志级别: debug / info / warn / error
+  log_level: info
+  # 日志格式: text / json
+  log_format: text
+
+collector:
+  # 是否运行在内置模拟网络模式 (现网采集请保持 false)
+  simulate: false
+  # 单次 SNMP 请求超时时间
+  timeout: 3s
+  # 单次 SNMP 请求重试次数
+  retries: 1
+  # SNMPv2c/v3 GetBulk max-repetitions
+  max_repetitions: 25
+  # 单设备 SNMP 请求限速 (QPS)
+  device_qps: 20
+
+syslog:
+  # 可选: 分支本地 UDP Syslog 监听地址(如 0.0.0.0:1514)，收到后通过 gRPC 转发至中心；留空关闭
+  listen_addr: ""
