@@ -1,0 +1,62 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: hoptrace-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-hoptrace}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hoptrace_prod_change_me}
+      POSTGRES_DB: ${POSTGRES_DB:-hoptrace}
+      TZ: Asia/Shanghai
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-hoptrace} -d ${POSTGRES_DB:-hoptrace}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  hoptrace:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: hoptrace-server
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${HTTP_PORT:-8000}:8000"
+      - "${GRPC_PORT:-9000}:9000"
+      - "${TRAP_PORT:-1162}:1162/udp"
+      - "${SYSLOG_PORT:-1514}:1514/udp"
+    environment:
+      TZ: Asia/Shanghai
+      DATABASE_DRIVER: postgres
+      DATABASE_SOURCE: postgres://${POSTGRES_USER:-hoptrace}:${POSTGRES_PASSWORD:-hoptrace_prod_change_me}@postgres:5432/${POSTGRES_DB:-hoptrace}?sslmode=disable
+      SECURITY_SECRET_KEY: ${SECURITY_SECRET_KEY:-hoptrace-prod-secret-please-override-32b}
+      HOPTRACE_SECURITY_AUTH_ENABLED: ${AUTH_ENABLED:-true}
+      INIT_ADMIN_USER: ${INIT_ADMIN_USER:-admin}
+      INIT_ADMIN_PASSWORD: ${INIT_ADMIN_PASSWORD:-ChangeMe_Admin123!}
+    volumes:
+      - hoptrace_data:/app/data
+
+  hoptrace-agent:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.agent
+    container_name: hoptrace-agent-branch
+    restart: unless-stopped
+    profiles: ["agent"]
+    depends_on:
+      - hoptrace
+    command:
+      - "-server"
+      - "${AGENT_SERVER_ADDR:-hoptrace:9000}"
+      - "-token"
+      - "${AGENT_TOKEN:-}"
+      - "-simulate=${AGENT_SIMULATE:-false}"
+
+volumes:
+  pgdata:
+  hoptrace_data:

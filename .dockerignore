@@ -1,0 +1,12 @@
+.git
+bin/
+data/
+web/node_modules/
+web/dist/
+web/.umi/
+web/.umi-production/
+*.walk
+*.log
+*.db
+*.db-shm
+*.db-wal

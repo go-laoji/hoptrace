@@ -7,6 +7,8 @@ server:
     timeout: 30s
   # 前端构建完成后可填写 web/dist 由后端直接托管
   static_dir: web/dist
+  # 日志格式: text(默认) / json
+  log_format: ${LOG_FORMAT:text}
 
 data:
   database:
@@ -15,6 +17,11 @@ data:
     source: ${DATABASE_SOURCE:data/hoptrace.db}
     debug: false
     auto_migrate: true
+    max_open_conns: 25
+    max_idle_conns: 10
+    conn_max_lifetime: 1800s
+    retention_days: 30
+    metric_retention_days: 7
 
 collector:
   poll_interval: 300s
@@ -36,6 +43,9 @@ collector:
   syslog_addr: ${SYSLOG_ADDR:0.0.0.0:1514}
   # 设备运行配置自动备份周期(86400s = 每天一次); 0s 关闭自动备份
   backup_interval: 86400s
+  syslog_managed_only: false
+  max_backups_per_device: 30
+  device_qps: 20
 
 security:
   # 生产环境请通过 HOPTRACE_SECURITY_SECRET_KEY 环境变量注入
@@ -45,3 +55,6 @@ security:
   jwt_ttl: 86400s
   init_admin_user: ${INIT_ADMIN_USER:admin}
   init_admin_password: ${INIT_ADMIN_PASSWORD:admin123}
+  login_rate_limit: 10
+  forbid_self_approval: false
+  block_private_webhook: false

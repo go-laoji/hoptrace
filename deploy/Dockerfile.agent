@@ -1,0 +1,27 @@
+# Lightweight Remote Collector Image (hoptrace-agent)
+FROM golang:1.26-bookworm AS builder
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN if [ ! -f api/hoptrace/v1/agent.pb.go ] || [ ! -f internal/conf/conf.pb.go ]; then \
+      go install github.com/bufbuild/buf/cmd/buf@latest && \
+      buf generate --template buf.gen.config.yaml && \
+      buf generate --template buf.gen.yaml; \
+    fi
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/hoptrace-agent ./cmd/hoptrace-agent
+
+FROM debian:stable-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates \
+      tzdata \
+      netbase \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd -r hoptrace && useradd -r -g hoptrace -d /app -s /sbin/nologin hoptrace
+
+WORKDIR /app
+COPY --from=builder /out/hoptrace-agent /app/hoptrace-agent
+USER hoptrace
+
+EXPOSE 1162/udp 1514/udp
+ENTRYPOINT ["/app/hoptrace-agent"]
