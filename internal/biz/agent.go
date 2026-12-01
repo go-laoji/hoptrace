@@ -107,6 +107,7 @@ type AgentRepo interface {
 	LeasePendingTasks(ctx context.Context, agentID uint, limit int, now time.Time) ([]*AgentTask, error)
 	GetTask(ctx context.Context, id uint) (*AgentTask, error)
 	CompleteTask(ctx context.Context, id uint, status string) error
+	ListTasks(ctx context.Context, agentID uint, status string, limit int) ([]*AgentTask, error)
 }
 
 // AgentUsecase 远程采集器管理、任务分发与数据回传编排。
@@ -263,6 +264,19 @@ func (uc *AgentUsecase) RotateToken(ctx context.Context, id uint) (*Agent, strin
 
 func (uc *AgentUsecase) Delete(ctx context.Context, id uint) error {
 	return uc.repo.Delete(ctx, id)
+}
+
+func (uc *AgentUsecase) ListTasks(ctx context.Context, agentID uint, status string, limit int) ([]*AgentTask, map[uint]string, error) {
+	tasks, err := uc.repo.ListTasks(ctx, agentID, strings.TrimSpace(status), limit)
+	if err != nil {
+		return nil, nil, err
+	}
+	agents, _ := uc.repo.List(ctx, AgentFilter{})
+	names := make(map[uint]string, len(agents))
+	for _, a := range agents {
+		names[a.ID] = a.Name
+	}
+	return tasks, names, nil
 }
 
 func (uc *AgentUsecase) Authenticate(ctx context.Context, rawToken string) (*Agent, error) {

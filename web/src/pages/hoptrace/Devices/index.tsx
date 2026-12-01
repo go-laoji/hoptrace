@@ -30,7 +30,6 @@ import {
   listDeviceMetrics,
   listDeviceRoutes,
   listDevices,
-  listDeviceVrrp,
   listInterfaceMetrics,
   listInterfaces,
   listSites,
@@ -86,16 +85,15 @@ const DevicesPage: React.FC = () => {
     setDetail(d);
     setIfLoading(true);
     try {
-      const [ifRes, mRes, rtRes, vrRes] = await Promise.all([
+      const [ifRes, mRes, rtRes] = await Promise.all([
         listInterfaces(d.id),
         listDeviceMetrics(d.id, 60).catch(() => ({ items: [] })),
-        listDeviceRoutes(d.id).catch(() => ({ items: [] })),
-        listDeviceVrrp(d.id).catch(() => ({ items: [] })),
+        listDeviceRoutes(d.id).catch(() => ({ routes: [], vrrpGroups: [] })),
       ]);
       setIfaces(ifRes.items || []);
       setDevMetrics((mRes.items || []).slice().reverse());
-      setRoutes(rtRes.items || []);
-      setVrrpList(vrRes.items || []);
+      setRoutes(rtRes.routes || []);
+      setVrrpList(rtRes.vrrpGroups || []);
     } finally {
       setIfLoading(false);
     }

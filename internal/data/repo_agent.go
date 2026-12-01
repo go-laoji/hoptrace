@@ -328,3 +328,25 @@ func (r *agentRepo) GetTask(ctx context.Context, id uint) (*biz.AgentTask, error
 func (r *agentRepo) CompleteTask(ctx context.Context, id uint, status string) error {
 	return r.data.db.WithContext(ctx).Model(&AgentTaskPO{}).Where("id = ?", id).Update("status", status).Error
 }
+
+func (r *agentRepo) ListTasks(ctx context.Context, agentID uint, status string, limit int) ([]*biz.AgentTask, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	q := r.data.db.WithContext(ctx).Model(&AgentTaskPO{})
+	if agentID > 0 {
+		q = q.Where("agent_id = ?", agentID)
+	}
+	if status != "" {
+		q = q.Where("status = ?", status)
+	}
+	var pos []AgentTaskPO
+	if err := q.Order("id desc").Limit(limit).Find(&pos).Error; err != nil {
+		return nil, err
+	}
+	out := make([]*biz.AgentTask, 0, len(pos))
+	for i := range pos {
+		out = append(out, agentTaskToBiz(&pos[i]))
+	}
+	return out, nil
+}

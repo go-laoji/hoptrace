@@ -449,8 +449,9 @@ export interface AuthUser {
   createdAt: string;
 }
 
-export const logout = () =>
-  request('/api/v1/auth/logout', { method: 'POST', data: {}, skipErrorHandler: true });
+export const logout = async () => {
+  clearToken();
+};
 
 export const getOidcConfig = () =>
   request<{ enabled: boolean; providerName: string; authUrl: string }>('/api/v1/auth/oidc/config', {
@@ -458,13 +459,16 @@ export const getOidcConfig = () =>
   });
 
 export const updateUserRole = (id: string, data: { role: string; displayName?: string }) =>
-  request<AuthUser>(`/api/v1/users/${id}/role`, { method: 'PUT', data });
+  request<AuthUser>(`/api/v1/users/${id}`, { method: 'PUT', data });
 
 export const resetUserPassword = (id: string, newPassword: string) =>
   request(`/api/v1/users/${id}/reset-password`, { method: 'POST', data: { newPassword } });
 
 export const updateUserSites = (id: string, allowedSites: string[]) =>
-  request<AuthUser>(`/api/v1/users/${id}/sites`, { method: 'PUT', data: { allowedSites } });
+  request<AuthUser>(`/api/v1/users/${id}`, {
+    method: 'PUT',
+    data: { allowedSites, allowedSitesSpecified: true },
+  });
 
 export interface AuditLogEntry {
   id: string;
@@ -487,7 +491,7 @@ export const listAuditLogs = (params: {
   resourceType?: string;
   page?: number;
   pageSize?: number;
-}) => request<{ items: AuditLogEntry[]; total: string }>('/api/v1/audit/logs', { params });
+}) => request<{ items: AuditLogEntry[]; total: string }>('/api/v1/audit-logs', { params });
 
 export const login = (data: { username: string; password: string }) =>
   request<{ token: string; expiresAt: string; user: AuthUser }>('/api/v1/auth/login', {
@@ -739,13 +743,13 @@ export interface MaintenanceWindow {
 }
 
 export const listMaintenanceWindows = () =>
-  request<{ items: MaintenanceWindow[] }>('/api/v1/alerts/maintenance');
+  request<{ items: MaintenanceWindow[] }>('/api/v1/alerts/maintenance-windows');
 
 export const saveMaintenanceWindow = (data: Record<string, any>) =>
-  request<MaintenanceWindow>('/api/v1/alerts/maintenance', { method: 'POST', data });
+  request<MaintenanceWindow>('/api/v1/alerts/maintenance-windows', { method: 'POST', data });
 
 export const deleteMaintenanceWindow = (id: string) =>
-  request(`/api/v1/alerts/maintenance/${id}`, { method: 'DELETE' });
+  request(`/api/v1/alerts/maintenance-windows/${id}`, { method: 'DELETE' });
 
 export interface SyslogEntry {
   id: string;
@@ -1211,13 +1215,12 @@ export const listDeviceMetrics = (deviceId: string, limit = 60) =>
   request<{ items: DeviceMetricPoint[] }>(`/api/v1/devices/${deviceId}/metrics`, { params: { limit } });
 
 export const listDeviceRoutes = (deviceId: string) =>
-  request<{ items: RouteEntry[] }>(`/api/v1/devices/${deviceId}/routes`);
-
-export const listDeviceVrrp = (deviceId: string) =>
-  request<{ items: VrrpGroup[] }>(`/api/v1/devices/${deviceId}/vrrp`);
+  request<{ routes: RouteEntry[]; vrrpGroups: VrrpGroup[]; haRole?: string; haGroup?: string }>(
+    `/api/v1/devices/${deviceId}/routes`,
+  );
 
 export const listWirelessAPs = (params?: { acDeviceId?: string; site?: string; status?: string; keyword?: string }) =>
-  request<{ items: WirelessAP[]; total: string }>('/api/v1/wireless/aps', { params });
+  request<{ items: WirelessAP[]; total?: string }>('/api/v1/wireless-aps', { params });
 
 export const createManualLink = (data: {
   aDeviceId: number | string;

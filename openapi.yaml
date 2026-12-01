@@ -134,6 +134,32 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/hoptrace.v1.CreateAgentReply'
+    /api/v1/agents/tasks:
+        get:
+            tags:
+                - AgentService
+            operationId: AgentService_ListAgentTasks
+            parameters:
+                - name: agentId
+                  in: query
+                  schema:
+                    type: string
+                - name: status
+                  in: query
+                  schema:
+                    type: string
+                - name: limit
+                  in: query
+                  schema:
+                    type: integer
+                    format: int32
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.ListAgentTasksReply'
     /api/v1/agents/{id}:
         put:
             tags:
@@ -2613,6 +2639,31 @@ components:
                     $ref: '#/components/schemas/hoptrace.v1.AgentSNMPCredential'
                 writeCred:
                     $ref: '#/components/schemas/hoptrace.v1.AgentWriteCredential'
+        hoptrace.v1.AgentTaskRecord:
+            type: object
+            properties:
+                id:
+                    type: string
+                agentId:
+                    type: string
+                agentName:
+                    type: string
+                kind:
+                    type: string
+                deviceId:
+                    type: string
+                deviceIp:
+                    type: string
+                status:
+                    type: string
+                error:
+                    type: string
+                createdAt:
+                    type: string
+                startedAt:
+                    type: string
+                finishedAt:
+                    type: string
         hoptrace.v1.AgentTrapEvent:
             type: object
             properties:
@@ -3862,6 +3913,13 @@ components:
                     type: string
                 value:
                     type: string
+        hoptrace.v1.ListAgentTasksReply:
+            type: object
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.AgentTaskRecord'
         hoptrace.v1.ListAgentsReply:
             type: object
             properties:

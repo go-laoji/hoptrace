@@ -85,6 +85,27 @@ func (s *AgentService) DeleteAgent(ctx context.Context, req *v1.DeleteAgentReque
 	return &emptypb.Empty{}, nil
 }
 
+func (s *AgentService) ListAgentTasks(ctx context.Context, req *v1.ListAgentTasksRequest) (*v1.ListAgentTasksReply, error) {
+	tasks, names, err := s.uc.ListTasks(ctx, uint(req.GetAgentId()), req.GetStatus(), int(req.GetLimit()))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*v1.AgentTaskRecord, 0, len(tasks))
+	for _, t := range tasks {
+		out = append(out, &v1.AgentTaskRecord{
+			Id:        int64(t.ID),
+			AgentId:   int64(t.AgentID),
+			AgentName: names[t.AgentID],
+			Kind:      t.Kind,
+			DeviceId:  int64(t.DeviceID),
+			DeviceIp:  t.MgmtIP,
+			Status:    t.Status,
+			CreatedAt: t.CreatedAt.Unix(),
+		})
+	}
+	return &v1.ListAgentTasksReply{Items: out}, nil
+}
+
 func (s *AgentService) Heartbeat(ctx context.Context, req *v1.AgentHeartbeatRequest) (*v1.AgentHeartbeatReply, error) {
 	ag, pollSec, err := s.uc.Heartbeat(ctx, extractAgentToken(ctx), req.GetVersion(), req.GetHostname(), req.GetIp())
 	if err != nil {
