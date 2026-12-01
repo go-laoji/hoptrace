@@ -340,6 +340,8 @@ export const createDevice = (data: {
   credentialId: string;
   site?: string;
   location?: string;
+  writeCredentialId?: string;
+  agentId?: string;
 }) => request<Device>('/api/v1/devices', { method: 'POST', data });
 
 export const updateDevice = (
@@ -351,7 +353,9 @@ export const updateDevice = (
     site?: string;
     location?: string;
     writeCredentialId?: string;
+    writeCredentialSpecified?: boolean;
     agentId?: string;
+    agentSpecified?: boolean;
   },
 ) => request<Device>(`/api/v1/devices/${id}`, { method: 'PUT', data });
 

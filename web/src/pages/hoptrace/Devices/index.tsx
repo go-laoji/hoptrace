@@ -117,6 +117,12 @@ const DevicesPage: React.FC = () => {
     }
   };
 
+  const agentNameById = React.useMemo(() => {
+    const m: Record<string, string> = {};
+    for (const a of agents) m[a.id] = a.name;
+    return m;
+  }, [agents]);
+
   const columns: ProColumns<Device>[] = [
     {
       title: '关键词',
@@ -152,6 +158,16 @@ const DevicesPage: React.FC = () => {
         ],
       },
       render: (_, r) => (r.site ? <Tag color="geekblue">{r.site}</Tag> : <span style={{ color: '#bfbfbf' }}>未归属</span>),
+    },
+    {
+      title: '远程采集器',
+      dataIndex: 'agentId',
+      search: false,
+      width: 135,
+      render: (_, r) =>
+        r.agentId && r.agentId !== '0' ? (
+          <Tag color="purple">{agentNameById[r.agentId] || `Agent #${r.agentId}`}</Tag>
+        ) : null,
     },
     {
       title: '状态',
@@ -368,6 +384,20 @@ const DevicesPage: React.FC = () => {
           options={siteOptions}
           placeholder="请选择机房或办公区"
         />
+        <ProFormSelect
+          name="agentId"
+          label="远程采集器（可选，留空由中心直采）"
+          allowClear
+          options={agentOptions}
+          placeholder="跨分支采集时选择远程 Agent"
+        />
+        <ProFormSelect
+          name="writeCredentialId"
+          label="管控写凭据（可选）"
+          allowClear
+          options={writeCredOptions}
+          placeholder="绑定设备专属写凭据"
+        />
         <ProFormText name="location" label="物理位置（机柜/楼层）" />
       </ModalForm>
 
@@ -390,9 +420,15 @@ const DevicesPage: React.FC = () => {
               }
             : undefined
         }
-        onFinish={async (vals) => {
+        onFinish={async (vals: any) => {
           if (!editing) return false;
-          await updateDevice(editing.id, vals);
+          await updateDevice(editing.id, {
+            ...vals,
+            writeCredentialId: vals.writeCredentialId || '0',
+            writeCredentialSpecified: true,
+            agentId: vals.agentId || '0',
+            agentSpecified: true,
+          });
           message.success('已更新');
           setEditing(null);
           actionRef.current?.reload();

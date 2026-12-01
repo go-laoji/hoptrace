@@ -158,6 +158,18 @@ func (uc *DeviceUsecase) Create(ctx context.Context, d *Device) (*Device, error)
 		if d.Name != "" {
 			old.Name = d.Name
 		}
+		if d.Site != "" {
+			old.Site = d.Site
+		}
+		if d.Location != "" {
+			old.Location = d.Location
+		}
+		if d.WriteCredentialID > 0 {
+			old.WriteCredentialID = d.WriteCredentialID
+		}
+		if d.AgentID > 0 {
+			old.AgentID = d.AgentID
+		}
 		d = old
 		if err := uc.repo.Update(ctx, d); err != nil {
 			return nil, err
