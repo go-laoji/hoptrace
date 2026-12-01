@@ -8,13 +8,15 @@ import (
 
 // 告警类型
 const (
-	AlertDeviceOffline  = "device_offline"
-	AlertLinkDown       = "link_down"
-	AlertNewEndpoint    = "new_endpoint"
-	AlertEndpointMoved  = "endpoint_moved"
-	AlertIPConflict     = "ip_conflict"
-	AlertSuspectHub     = "suspect_hub"
-	AlertSyslogSecurity = "syslog_security"
+	AlertDeviceOffline    = "device_offline"
+	AlertLinkDown         = "link_down"
+	AlertNewEndpoint      = "new_endpoint"
+	AlertEndpointMoved    = "endpoint_moved"
+	AlertIPConflict       = "ip_conflict"
+	AlertSuspectHub       = "suspect_hub"
+	AlertSyslogSecurity   = "syslog_security"
+	AlertOpticalLowPower  = "optical_low_power"
+	AlertBindingViolation = "binding_violation"
 )
 
 // 告警级别与状态

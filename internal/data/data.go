@@ -38,7 +38,7 @@ var ProviderSet = wire.NewSet(
 	NewRackRepo,
 	NewOfficeRepo,
 	NewCollector,
-	NewControlExecutor,
+	NewControlExecutorWithCreds,
 )
 
 // Data 持有长生命周期的 GORM 客户端与字段加密器。

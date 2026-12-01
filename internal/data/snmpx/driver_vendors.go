@@ -25,9 +25,9 @@ func (juniperDriver) Match(sys biz.SysInfo) bool {
 }
 
 func (juniperDriver) ReadHealth(ctx context.Context, sess Session) (cpu, mem, temp int) {
-	return walkMaxInt(ctx, sess, oidJnxOperatingCPU, 1, 100),
-		walkMaxInt(ctx, sess, oidJnxOperatingBuffer, 1, 100),
-		walkMaxInt(ctx, sess, oidJnxOperatingTemp, 1, 120)
+	return walkMaxInt(ctx, sess, oidJnxOperatingCPU, 0, 100),
+		walkMaxInt(ctx, sess, oidJnxOperatingBuffer, 0, 100),
+		walkMaxInt(ctx, sess, oidJnxOperatingTemp, 0, 120)
 }
 
 func (juniperDriver) ReadEntityExtra(ctx context.Context, sess Session) EntityExtra {
@@ -62,9 +62,9 @@ func (fortinetDriver) Match(sys biz.SysInfo) bool {
 }
 
 func (fortinetDriver) ReadHealth(ctx context.Context, sess Session) (cpu, mem, temp int) {
-	return getScalarInt(ctx, sess, oidFortiCPUUsage, 1, 100),
-		getScalarInt(ctx, sess, oidFortiMemUsage, 1, 100),
-		0
+	return getScalarInt(ctx, sess, oidFortiCPUUsage, 0, 100),
+		getScalarInt(ctx, sess, oidFortiMemUsage, 0, 100),
+		-1
 }
 
 func (fortinetDriver) ReadEntityExtra(ctx context.Context, sess Session) EntityExtra {
@@ -96,10 +96,11 @@ func (mikrotikDriver) Match(sys biz.SysInfo) bool {
 
 func (mikrotikDriver) ReadHealth(ctx context.Context, sess Session) (cpu, mem, temp int) {
 	// CPU 与 内存由标准 HOST-RESOURCES-MIB 兜底读取
+	temp = -1
 	if raw := getScalarInt(ctx, sess, oidMtxrTemp, 10, 1200); raw > 0 {
 		temp = raw / 10
 	}
-	return 0, 0, temp
+	return -1, -1, temp
 }
 
 func (mikrotikDriver) ReadEntityExtra(ctx context.Context, sess Session) EntityExtra {
@@ -150,9 +151,9 @@ func (zteDriver) Match(sys biz.SysInfo) bool {
 }
 
 func (zteDriver) ReadHealth(ctx context.Context, sess Session) (cpu, mem, temp int) {
-	return walkMaxInt(ctx, sess, oidZteCPU, 1, 100),
-		walkMaxInt(ctx, sess, oidZteMem, 1, 100),
-		0
+	return walkMaxInt(ctx, sess, oidZteCPU, 0, 100),
+		walkMaxInt(ctx, sess, oidZteMem, 0, 100),
+		-1
 }
 
 func (zteDriver) NormalizeInterface(it *biz.Interface) {

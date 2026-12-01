@@ -19,7 +19,7 @@ var ProviderSet = wire.NewSet(
 	NewDiscoveryUsecase,
 	NewDashboardUsecase,
 	NewAuthUsecase,
-	NewControlUsecase,
+	NewControlUsecaseWithSecurity,
 	NewAlertUsecase,
 	NewIpamUsecase,
 	NewBackupUsecase,
@@ -28,7 +28,14 @@ var ProviderSet = wire.NewSet(
 	NewOfficeUsecase,
 )
 
-// NewOptions 从配置构建 biz 运行参数。
+func NewControlUsecaseWithSecurity(repo ControlRepo, devices DeviceRepo, endpoints EndpointRepo, exec ControlExecutor, sec *conf.Security) *ControlUsecase {
+	uc := NewControlUsecase(repo, devices, endpoints, exec)
+	if sec != nil {
+		uc.ForbidSelfApproval = sec.GetForbidSelfApproval()
+		uc.BlockPrivateHook = sec.GetBlockPrivateWebhook()
+	}
+	return uc
+}
 func NewOptions(c *conf.Collector) Options {
 	if c == nil {
 		return Options{}.withDefaults()

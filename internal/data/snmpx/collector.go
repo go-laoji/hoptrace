@@ -13,7 +13,9 @@ import (
 
 // Collector 实现 biz.Collector, 通过 SNMP 读取系统/接口/LLDP/FDB/ARP/LAG/硬件信息。
 type Collector struct {
-	dialer Dialer
+	dialer      Dialer
+	Simulate    bool
+	DisablePing bool
 }
 
 func NewCollector(d Dialer) *Collector {
@@ -67,13 +69,19 @@ func (c *Collector) Collect(ctx context.Context, t biz.Target) (*biz.Snapshot, e
 	// 3. 底盘 MAC (优先 lldpLocChassisId, 兜底 dot1dBaseBridgeAddress, 再兜底物理口 MAC)
 	snap.ChassisMAC = readChassisMAC(ctx, sess, ifs)
 
-	// 4. LLDP 邻居
+	// 4. LLDP 邻居(若为空且厂商支持 CDP 等私有邻居协议则自动补充)
 	nbs, warn := readLLDP(ctx, sess, ifs)
-	snap.Neighbors = nbs
 	snap.Warnings = append(snap.Warnings, warn...)
+	if len(nbs) == 0 && drv != nil && drv.Capabilities().CDP {
+		nbs = drv.ReadExtraNeighbors(ctx, sess, ifs)
+	}
+	snap.Neighbors = nbs
 
-	// 5. FDB (MAC 地址表)
+	// 5. FDB (MAC 地址表, 含 Cisco Per-VLAN FDB 扩展支持)
 	fdb, warn := readFDB(ctx, sess, drv)
+	if len(fdb) == 0 && drv != nil && drv.Capabilities().PerVLANFDB {
+		fdb = drv.ReadPerVLANFDB(ctx, sess, c.dialer, t)
+	}
 	snap.Fdb = fdb
 	snap.Warnings = append(snap.Warnings, warn...)
 
@@ -89,25 +97,53 @@ func (c *Collector) Collect(ctx context.Context, t biz.Target) (*biz.Snapshot, e
 	snap.OSVersion = ent.OSVersion
 	snap.StackMembers = ent.StackMembers
 
-	// 8. 硬件健康(厂商私有 MIB 优先, 缺失项由 HOST-RESOURCES / UCD-SNMP / ENTITY-SENSOR 通用兜底)
-	var cpu, mem, temp int
+	// 8. STP 端口阻塞态、PVID、PoE 预算/端口功率、光模块 DOM、路由表与 VRRP/双机状态
+	readSTPAndPVID(ctx, sess, ifs)
+	snap.PoeBudgetW, snap.PoeUsedW = readPoE(ctx, sess, drv, ifs)
+	readOpticalDOM(ctx, sess, drv, ifs)
+	snap.Routes, snap.VrrpGroups, snap.HARole, snap.HAGroup = readRoutesAndVRRP(ctx, sess, drv, ifs)
+
+	// 9. 硬件健康(厂商私有 MIB 优先, -1 表示未读到从而触发通用兜底; 真实 0% 不误判)
+	cpu, mem, temp := -1, -1, -1
+	fp := biz.Identify(sys.ObjectID, sys.Descr)
+	if fp.Family == biz.FamilyUnknown && snap.Model != "" {
+		fp.Family = biz.InferFamily(fp.Vendor, snap.Model, sys.Descr)
+	}
 	if drv != nil {
 		cpu, mem, temp = drv.ReadHealth(ctx, sess)
-		snap.Wireless = drv.ReadWirelessSTAs(ctx, sess)
+		if drv.Capabilities().WirelessAC && (fp.Family == biz.FamilyWLANAC || strings.Contains(strings.ToLower(sys.Descr), "ac")) {
+			snap.Wireless = drv.ReadWirelessSTAs(ctx, sess)
+			snap.WirelessAPs = drv.ReadWirelessAPs(ctx, sess)
+		}
 	}
-	if cpu == 0 || mem == 0 || temp == 0 {
-		gCPU, gMem, gTemp := readGenericHealth(ctx, sess, cpu == 0, mem == 0, temp == 0)
-		if cpu == 0 {
+	if cpu < 0 || mem < 0 || temp < 0 {
+		gCPU, gMem, gTemp := readGenericHealth(ctx, sess, cpu < 0, mem < 0, temp < 0)
+		if cpu < 0 {
 			cpu = gCPU
 		}
-		if mem == 0 {
+		if mem < 0 {
 			mem = gMem
 		}
-		if temp == 0 {
+		if temp < 0 {
 			temp = gTemp
 		}
 	}
+	if cpu < 0 {
+		cpu = 0
+	}
+	if mem < 0 {
+		mem = 0
+	}
+	if temp < 0 {
+		temp = 0
+	}
 	snap.CPU, snap.Mem, snap.Temp = cpu, mem, temp
+
+	// 10. ICMP Ping RTT / 丢包率探测(仅对模拟采集器或真实 GoSNMP 拨号器执行,避免离线 Walk 回放等待超时)
+	_, isLiveSNMP := c.dialer.(*GoSNMPDialer)
+	if !c.DisablePing && strings.TrimSpace(t.IP) != "" && (c.Simulate || isLiveSNMP) {
+		snap.PingRttMs, snap.PingLossPct = MeasurePing(ctx, t.IP, c.Simulate)
+	}
 
 	return snap, nil
 }
@@ -186,17 +222,17 @@ func readInterfaces(ctx context.Context, sess Session, drv VendorDriver) ([]*biz
 	})
 	walkCol(oidIfAdminStatus, func(idx int, p PDU) { get(idx).AdminStatus = ifStatusStr(pduInt64(p)) })
 	walkCol(oidIfOperStatus, func(idx int, p PDU) { get(idx).OperStatus = ifStatusStr(pduInt64(p)) })
-	walkCol(oidIfHCInOctets, func(idx int, p PDU) { get(idx).InOctets = uint64(pduInt64(p)) })
-	walkCol(oidIfHCOutOctets, func(idx int, p PDU) { get(idx).OutOctets = uint64(pduInt64(p)) })
+	walkCol(oidIfHCInOctets, func(idx int, p PDU) { get(idx).InOctets = pduUint64(p) })
+	walkCol(oidIfHCOutOctets, func(idx int, p PDU) { get(idx).OutOctets = pduUint64(p) })
 	// 兜底 32 位计数器(部分老款百兆口或轻量网关不报 ifHC*Octets)
 	walkCol(oidIfInOctets, func(idx int, p PDU) {
 		if get(idx).InOctets == 0 {
-			get(idx).InOctets = uint64(pduInt64(p))
+			get(idx).InOctets = pduUint64(p)
 		}
 	})
 	walkCol(oidIfOutOctets, func(idx int, p PDU) {
 		if get(idx).OutOctets == 0 {
-			get(idx).OutOctets = uint64(pduInt64(p))
+			get(idx).OutOctets = pduUint64(p)
 		}
 	})
 	walkCol(oidIfInErrors, func(idx int, p PDU) { get(idx).InErrors = pduInt64(p) })

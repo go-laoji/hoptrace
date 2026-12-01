@@ -48,25 +48,25 @@ func (ruijieDriver) Match(sys biz.SysInfo) bool {
 
 func (ruijieDriver) ReadHealth(ctx context.Context, sess Session) (cpu, mem, temp int) {
 	// 1. 优先 RGOS 交换机/路由器私有 MIB (4881.1.1.10.2)
-	cpu = walkMaxInt(ctx, sess, oidRuijieCPU1m, 1, 100)
-	if cpu == 0 {
-		cpu = walkMaxInt(ctx, sess, oidRuijieCPU5s, 1, 100)
+	cpu = walkMaxInt(ctx, sess, oidRuijieCPU1m, 0, 100)
+	if cpu < 0 {
+		cpu = walkMaxInt(ctx, sess, oidRuijieCPU5s, 0, 100)
 	}
-	if cpu == 0 {
-		cpu = walkMaxInt(ctx, sess, oidRuijieCPU5m, 1, 100)
+	if cpu < 0 {
+		cpu = walkMaxInt(ctx, sess, oidRuijieCPU5m, 0, 100)
 	}
-	mem = walkMaxInt(ctx, sess, oidRuijieMemPoolUtil, 1, 100)
-	temp = walkMaxInt(ctx, sess, oidRuijieModuleTemp, 1, 120)
+	mem = walkMaxInt(ctx, sess, oidRuijieMemPoolUtil, 0, 100)
+	temp = walkMaxInt(ctx, sess, oidRuijieModuleTemp, 0, 120)
 
 	// 2. 锐捷 NBR / NTOS 网关私有 MIB (4881.1.6.1.2)
-	if cpu == 0 {
-		cpu = getScalarInt(ctx, sess, oidRuijieNbrCPUUsage, 1, 100)
+	if cpu < 0 {
+		cpu = getScalarInt(ctx, sess, oidRuijieNbrCPUUsage, 0, 100)
 	}
-	if cpu == 0 {
-		cpu = getScalarInt(ctx, sess, oidRuijieNbrCPU5m, 1, 100)
+	if cpu < 0 {
+		cpu = getScalarInt(ctx, sess, oidRuijieNbrCPU5m, 0, 100)
 	}
-	if mem == 0 {
-		mem = getScalarInt(ctx, sess, oidRuijieNbrMemUsage, 1, 100)
+	if mem < 0 {
+		mem = getScalarInt(ctx, sess, oidRuijieNbrMemUsage, 0, 100)
 	}
 	return cpu, mem, temp
 }

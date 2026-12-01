@@ -121,37 +121,23 @@ func NewConfigFetcher(c *conf.Collector) biz.ConfigFetcher {
 	return &configFetcher{simulate: c.GetSimulate()}
 }
 
-func (f *configFetcher) FetchRunningConfig(_ context.Context, dev *biz.Device, cred *biz.WriteCredential) (string, error) {
+func (f *configFetcher) FetchRunningConfig(ctx context.Context, dev *biz.Device, cred *biz.WriteCredential) (string, error) {
 	if f.simulate {
-		return fmt.Sprintf(`#
-!Software Version %s
-sysname %s
-#
-lldp enable
-snmp-agent
-snmp-agent trap enable
-#
-interface Vlanif140
- ip address %s 255.255.255.0
-#
-return
-`, firstNonEmpty(dev.OSVersion, "V200R011C10SPC600"), dev.Name, dev.MgmtIP), nil
+		return buildSimulatedConfig(dev), nil
 	}
 	if cred == nil {
 		return "", fmt.Errorf("未配置 SSH 写/管理凭据，请先在「管控与审批 → 写凭据」中添加 SSH 账号")
 	}
 	port := cred.Port
-	if port <= 0 || cred.Protocol == biz.ProtoNetconf {
+	if port <= 0 || cred.Protocol == biz.ProtoNetconf || cred.Protocol == biz.ProtoSNMP {
 		port = 22
 	}
-	conn, err := ssh.Dial("tcp", fmt.Sprintf("%s:%d", dev.MgmtIP, port), &ssh.ClientConfig{
-		User:            cred.Username,
-		Auth:            []ssh.AuthMethod{ssh.Password(cred.Password)},
-		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
-		Timeout:         10 * time.Second,
-	})
+	fetchCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	conn, err := dialSSHContext(fetchCtx, fmt.Sprintf("%s:%d", dev.MgmtIP, port), cred)
 	if err != nil {
-		return "", fmt.Errorf("ssh dial %s:%d: %w", dev.MgmtIP, port, err)
+		return "", err
 	}
 	defer conn.Close()
 
@@ -161,6 +147,7 @@ return
 	}
 	defer sess.Close()
 
+	_ = sess.RequestPty("vt100", 80, 200, ssh.TerminalModes{ssh.ECHO: 0})
 	var out bytes.Buffer
 	sess.Stdout = &out
 	sess.Stderr = &out
@@ -171,24 +158,83 @@ return
 	if err := sess.Shell(); err != nil {
 		return "", err
 	}
-	_, _ = io.WriteString(stdin, runningConfigCommand(dev.Vendor))
+
+	lines := strings.Split(runningConfigCommand(dev.Vendor, cred.EnablePassword), "\n")
+	for _, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		_, _ = io.WriteString(stdin, line+"\n")
+		time.Sleep(50 * time.Millisecond)
+	}
 	_ = stdin.Close()
-	_ = sess.Wait()
-	return out.String(), nil
+
+	waitCh := make(chan error, 1)
+	go func() { waitCh <- sess.Wait() }()
+	select {
+	case <-fetchCtx.Done():
+		_ = sess.Close()
+		return "", fetchCtx.Err()
+	case <-waitCh:
+	}
+
+	cleaned := cleanRunningConfig(out.String())
+	if len(strings.TrimSpace(cleaned)) < 20 || detectCLIError(cleaned) != "" {
+		return "", fmt.Errorf("invalid or empty configuration output from %s", dev.MgmtIP)
+	}
+	return cleaned, nil
 }
 
-func runningConfigCommand(vendor string) string {
+func buildSimulatedConfig(dev *biz.Device) string {
+	switch strings.ToLower(strings.TrimSpace(dev.Vendor)) {
+	case "cisco", "ruijie":
+		return fmt.Sprintf("!\nhostname %s\n!\nspanning-tree mode rapid-pvst\nlldp run\n!\ninterface Vlan1\n ip address %s 255.255.255.0\n!\nend\n", dev.Name, dev.MgmtIP)
+	default:
+		return fmt.Sprintf("#\n!Software Version %s\nsysname %s\n#\nlldp enable\nsnmp-agent\nsnmp-agent trap enable\n#\ninterface Vlanif140\n ip address %s 255.255.255.0\n#\nreturn\n",
+			firstNonEmpty(dev.OSVersion, "V200R011C10SPC600"), dev.Name, dev.MgmtIP)
+	}
+}
+
+func cleanRunningConfig(raw string) string {
+	raw = strings.ReplaceAll(raw, "\r\n", "\n")
+	lines := strings.Split(raw, "\n")
+	out := make([]string, 0, len(lines))
+	started := false
+	for _, l := range lines {
+		trimmed := strings.TrimSpace(l)
+		if !started {
+			if strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "!") ||
+				strings.HasPrefix(trimmed, "version ") || strings.HasPrefix(trimmed, "sysname ") ||
+				strings.HasPrefix(trimmed, "hostname ") || strings.HasPrefix(trimmed, "config ") {
+				started = true
+			} else {
+				continue
+			}
+		}
+		out = append(out, l)
+	}
+	if len(out) == 0 {
+		return strings.TrimSpace(raw)
+	}
+	return strings.TrimSpace(strings.Join(out, "\n")) + "\n"
+}
+
+func runningConfigCommand(vendor, enablePwd string) string {
+	prefix := ""
+	if enablePwd != "" {
+		prefix = "enable\n" + enablePwd + "\n"
+	}
 	switch strings.ToLower(strings.TrimSpace(vendor)) {
 	case "ruijie", "cisco", "arista", "zte":
-		return "terminal length 0\nshow running-config\nexit\n"
+		return prefix + "terminal length 0\nshow running-config\nexit\n"
 	case "juniper":
 		return "set cli screen-length 0\nshow configuration\nexit\n"
 	case "fortinet":
-		return "show full-configuration\nexit\n"
+		return "config system console\nset output standard\nend\nshow full-configuration\nexit\n"
 	case "mikrotik":
 		return "/export\nquit\n"
 	default:
-		return "screen-length 0 temporary\ndisplay current-configuration\nquit\n"
+		return prefix + "screen-length 0 temporary\ndisplay current-configuration\nquit\n"
 	}
 }
 

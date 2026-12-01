@@ -367,6 +367,124 @@ func encodeDevice(d simDev) map[string]snmpx.PDU {
 		putBytes("1.3.6.1.2.1.4.35.1.4."+suf, mustMAC(a.mac))
 	}
 
+	// ---------- M4 增强模拟指标: STP / PVID / PoE / 光模块 DOM / VRRP / L3 路由 / 无线 AP ----------
+	portVLAN := map[int]int{}
+	for _, f := range d.fdb {
+		if portVLAN[f.ifIdx] == 0 && f.vlan > 0 {
+			portVLAN[f.ifIdx] = f.vlan
+		}
+	}
+	lowerDescr := strings.ToLower(d.descr + " " + d.name)
+	isPoESwitch := strings.Contains(lowerDescr, "28p") || strings.Contains(lowerDescr, "48p") || strings.Contains(lowerDescr, "poe") || strings.Contains(lowerDescr, "acc")
+	var poeTotalMw int64
+
+	for _, p := range d.ports {
+		s := strconv.Itoa(p.idx)
+		vid := portVLAN[p.idx]
+		if vid == 0 {
+			vid = 1
+		}
+		putInt("1.3.6.1.2.1.17.7.1.4.5.1.1."+s, int64(vid)) // dot1qPvid
+		if p.ifType == 6 && !p.operDown {
+			putInt("1.3.6.1.2.1.17.2.15.1.3."+s, 5) // STP forwarding(5)
+		}
+		// 万兆及以上光口生成 SFP+/QSFP+ 光模块数字诊断(DOM)数据
+		if p.ifType == 6 && p.speed >= 10000 && !p.operDown {
+			rxCenti := int64(-340 - (p.idx%5)*45) // -3.40 ~ -5.20 dBm
+			if strings.HasPrefix(d.ip, "10.255.30.") && p.idx == 1 {
+				rxCenti = -2560 // 模拟上海分支一条光衰偏大的上联光纤(-25.60 dBm)
+			}
+			putInt("1.3.6.1.4.1.2011.5.25.31.1.1.3.1.8."+s, rxCenti)
+			putInt("1.3.6.1.4.1.2011.5.25.31.1.1.3.1.9."+s, -185)
+			putInt("1.3.6.1.4.1.2011.5.25.31.1.1.3.1.5."+s, int64(38+p.idx%6))
+			putInt("1.3.6.1.4.1.2011.5.25.31.1.1.3.1.7."+s, 680) // 6.80 mA
+			putStr("1.3.6.1.4.1.2011.5.25.31.1.1.3.1.4."+s, fmt.Sprintf("HW-OPT-%s-%02d", strings.ReplaceAll(d.ip, ".", ""), p.idx))
+			if p.speed >= 40000 {
+				putStr("1.3.6.1.4.1.2011.5.25.31.1.1.3.1.12."+s, "QSFP-40G-LR4")
+			} else {
+				putStr("1.3.6.1.4.1.2011.5.25.31.1.1.3.1.12."+s, "OSX010000-10G")
+			}
+		}
+		// PoE 接入交换机为下挂 AP/话机/摄像头端口模拟真实供电功率
+		if isPoESwitch && p.ifType == 6 && p.speed <= 2500 && !p.operDown && p.idx <= 8 {
+			var mw int64
+			switch vid {
+			case 30:
+				mw = 13800 // AP 13.8W
+			case 20:
+				mw = 6500 // IP Phone 6.5W
+			case 40:
+				mw = 9200 // Camera 9.2W
+			}
+			if mw > 0 {
+				putInt("1.3.6.1.2.1.105.1.1.1.6.1."+s, 3) // deliveringPower(3)
+				putInt("1.3.6.1.4.1.2011.5.25.195.3.1.15."+s, mw)
+				poeTotalMw += mw
+			} else {
+				putInt("1.3.6.1.2.1.105.1.1.1.6.1."+s, 2) // searching(2)
+			}
+		}
+	}
+	if isPoESwitch {
+		putInt("1.3.6.1.2.1.105.1.3.1.1.2.1", 370) // 370W PoE 电源预算
+		putInt("1.3.6.1.2.1.105.1.3.1.1.4.1", (poeTotalMw+999)/1000)
+	}
+
+	// 防火墙 / 核心交换机模拟 VRRP 双机与三层路由表
+	if strings.Contains(lowerDescr, "usg") || strings.Contains(lowerDescr, "fw") || strings.Contains(lowerDescr, "core") || strings.Contains(lowerDescr, "ce68") {
+		state := int64(3) // master
+		pri := int64(120)
+		if strings.HasSuffix(d.name, "02") || strings.Contains(strings.ToLower(d.name), "bak") {
+			state = 2 // backup
+			pri = 100
+		}
+		putInt("1.3.6.1.2.1.68.1.3.1.3.1.10", state)
+		putInt("1.3.6.1.2.1.68.1.3.1.5.1.10", pri)
+		putStr("1.3.6.1.2.1.68.1.3.1.7.1.10", "10.255.0.254")
+
+		routes := []struct {
+			dest, mask, nh string
+			ifIdx, proto   int64
+		}{
+			{"0.0.0.0", "0.0.0.0", "10.255.0.1", 1, 3},
+			{"10.255.10.0", "255.255.255.0", "10.255.0.2", 1, 2},
+			{"10.255.20.0", "255.255.255.0", "10.255.0.3", 1, 13},
+			{"10.255.30.0", "255.255.255.0", "10.255.30.1", 1, 13},
+			{"10.255.40.0", "255.255.255.0", "10.255.40.1", 1, 14},
+		}
+		for _, rt := range routes {
+			putStr("1.3.6.1.2.1.4.21.1.1."+rt.dest, rt.dest)
+			putStr("1.3.6.1.2.1.4.21.1.11."+rt.dest, rt.mask)
+			putStr("1.3.6.1.2.1.4.21.1.7."+rt.dest, rt.nh)
+			putInt("1.3.6.1.2.1.4.21.1.2."+rt.dest, rt.ifIdx)
+			putInt("1.3.6.1.2.1.4.21.1.3."+rt.dest, 10)
+			putInt("1.3.6.1.2.1.4.21.1.9."+rt.dest, rt.proto)
+		}
+	}
+
+	// 无线控制器(AC)模拟独立无线 AP 台账
+	if strings.Contains(lowerDescr, "ac6") || strings.Contains(lowerDescr, "wlan") || strings.Contains(strings.ToLower(d.name), "ac-") {
+		aps := []struct {
+			mac, name, ip, model, group string
+			users, status               int64
+		}{
+			{"48:0f:cf:80:01:01", "AP-RD-3F-East", "10.255.21.151", "AirEngine5761-11", "RD-Office", 18, 8},
+			{"48:0f:cf:80:01:02", "AP-RD-4F-West", "10.255.21.152", "AirEngine5761-11", "RD-Office", 14, 8},
+			{"48:0f:cf:80:01:03", "AP-ConfRoom-VIP", "10.255.21.153", "AirEngine6761-21T", "VIP-Area", 6, 8},
+		}
+		for idx, ap := range aps {
+			dec := macToDecOID(ap.mac)
+			putStr("1.3.6.1.4.1.2011.6.139.13.3.3.1.4."+dec, ap.name)
+			putStr("1.3.6.1.4.1.2011.6.139.13.3.3.1.5."+dec, ap.group)
+			putStr("1.3.6.1.4.1.2011.6.139.13.3.3.1.3."+dec, ap.model)
+			putStr("1.3.6.1.4.1.2011.6.139.13.3.3.1.2."+dec, fmt.Sprintf("2150084AP%04d", idx+1))
+			putStr("1.3.6.1.4.1.2011.6.139.13.3.3.1.13."+dec, ap.ip)
+			putInt("1.3.6.1.4.1.2011.6.139.13.3.3.1.44."+dec, ap.users)
+			putInt("1.3.6.1.4.1.2011.6.139.13.3.3.1.6."+dec, ap.status)
+			putInt("1.3.6.1.4.1.2011.6.139.13.3.3.1.19."+dec, 86400*7)
+		}
+	}
+
 	return m
 }
 

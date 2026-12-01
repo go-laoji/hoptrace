@@ -39,11 +39,31 @@ const (
 	// BRIDGE-MIB & Q-BRIDGE-MIB
 	oidDot1dBaseBridgeAddr  = "1.3.6.1.2.1.17.1.1.0"
 	oidDot1dBasePortIfIndex = "1.3.6.1.2.1.17.1.4.1.2"
+	oidDot1dStpPortState    = "1.3.6.1.2.1.17.2.15.1.3"
 	oidDot1dTpFdbPort       = "1.3.6.1.2.1.17.4.3.1.2"
 	oidDot1dTpFdbStatus     = "1.3.6.1.2.1.17.4.3.1.3"
 	oidDot1qTpFdbPort       = "1.3.6.1.2.1.17.7.1.2.2.1.2"
 	oidDot1qTpFdbStatus     = "1.3.6.1.2.1.17.7.1.2.2.1.3"
 	oidDot1qPvid            = "1.3.6.1.2.1.17.7.1.4.5.1.1" // dot1dBasePort -> PVID
+
+	// POWER-ETHERNET-MIB (RFC 3621 标准 PoE 预算与端口状态)
+	oidPethPsePortAdminEnable     = "1.3.6.1.2.1.105.1.1.1.3"
+	oidPethPsePortDetectionStatus = "1.3.6.1.2.1.105.1.1.1.6"
+	oidPethMainPsePower           = "1.3.6.1.2.1.105.1.3.1.1.2" // 整机预算(W)
+	oidPethMainPseConsumption     = "1.3.6.1.2.1.105.1.3.1.1.4" // 整机已用(W)
+
+	// VRRP-MIB (RFC 2787 标准虚拟路由冗余状态)
+	oidVrrpOperState     = "1.3.6.1.2.1.68.1.3.1.3"
+	oidVrrpOperPriority  = "1.3.6.1.2.1.68.1.3.1.5"
+	oidVrrpOperPrimaryIP = "1.3.6.1.2.1.68.1.3.1.7"
+
+	// IP-FORWARD-MIB / RFC1213 ipRouteTable (标准三层路由表)
+	oidIpRouteDest    = "1.3.6.1.2.1.4.21.1.1"
+	oidIpRouteIfIndex = "1.3.6.1.2.1.4.21.1.2"
+	oidIpRouteMetric1 = "1.3.6.1.2.1.4.21.1.3"
+	oidIpRouteNextHop = "1.3.6.1.2.1.4.21.1.7"
+	oidIpRouteProto   = "1.3.6.1.2.1.4.21.1.9"
+	oidIpRouteMask    = "1.3.6.1.2.1.4.21.1.11"
 
 	// LLDP-MIB (IEEE 802.1AB)
 	oidLldpLocChassisID    = "1.0.8802.1.1.2.1.3.2.0"

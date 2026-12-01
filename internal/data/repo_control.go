@@ -11,15 +11,18 @@ import (
 )
 
 type WriteCredentialPO struct {
-	ID            uint   `gorm:"primaryKey"`
-	Name          string `gorm:"size:100;uniqueIndex"`
-	Protocol      string `gorm:"size:20"`
-	Username      string `gorm:"size:100"`
-	Password      string `gorm:"size:512"`
-	Port          int
-	NACWebhookURL string `gorm:"size:500"`
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	ID               uint   `gorm:"primaryKey"`
+	Name             string `gorm:"size:100;uniqueIndex"`
+	Protocol         string `gorm:"size:20"`
+	Username         string `gorm:"size:100"`
+	Password         string `gorm:"size:512"`
+	PrivateKey       string `gorm:"type:text"`
+	EnablePassword   string `gorm:"size:512"`
+	SNMPCredentialID uint
+	Port             int
+	NACWebhookURL    string `gorm:"size:500"`
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 func (WriteCredentialPO) TableName() string { return "write_credentials" }
@@ -138,9 +141,18 @@ func (r *controlRepo) writeCredToBiz(p *WriteCredentialPO) (*biz.WriteCredential
 	if err != nil {
 		return nil, err
 	}
+	privKey, err := r.data.cipher.Decrypt(p.PrivateKey)
+	if err != nil {
+		return nil, err
+	}
+	enablePwd, err := r.data.cipher.Decrypt(p.EnablePassword)
+	if err != nil {
+		return nil, err
+	}
 	return &biz.WriteCredential{
 		ID: p.ID, Name: p.Name, Protocol: p.Protocol, Username: p.Username,
-		Password: pwd, Port: p.Port, NACWebhookURL: p.NACWebhookURL, CreatedAt: p.CreatedAt,
+		Password: pwd, PrivateKey: privKey, EnablePassword: enablePwd,
+		SNMPCredentialID: p.SNMPCredentialID, Port: p.Port, NACWebhookURL: p.NACWebhookURL, CreatedAt: p.CreatedAt,
 	}, nil
 }
 
@@ -177,9 +189,18 @@ func (r *controlRepo) SaveWriteCredential(ctx context.Context, c *biz.WriteCrede
 	if err != nil {
 		return nil, err
 	}
+	encKey, err := r.data.cipher.Encrypt(c.PrivateKey)
+	if err != nil {
+		return nil, err
+	}
+	encEnable, err := r.data.cipher.Encrypt(c.EnablePassword)
+	if err != nil {
+		return nil, err
+	}
 	po := &WriteCredentialPO{
 		ID: c.ID, Name: c.Name, Protocol: c.Protocol, Username: c.Username,
-		Password: enc, Port: c.Port, NACWebhookURL: c.NACWebhookURL, CreatedAt: c.CreatedAt,
+		Password: enc, PrivateKey: encKey, EnablePassword: encEnable,
+		SNMPCredentialID: c.SNMPCredentialID, Port: c.Port, NACWebhookURL: c.NACWebhookURL, CreatedAt: c.CreatedAt,
 	}
 	if err := r.data.db.WithContext(ctx).Save(po).Error; err != nil {
 		return nil, err

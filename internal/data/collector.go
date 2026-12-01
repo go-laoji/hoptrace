@@ -13,12 +13,18 @@ import (
 func NewCollector(c *conf.Collector) biz.Collector {
 	if c.GetSimulate() {
 		log.Info("collector running in SIMULATE mode (demo Huawei network 10.255.0.0/24)")
-		return snmpx.NewCollector(sim.NewDialer())
+		col := snmpx.NewCollector(sim.NewDialer())
+		col.Simulate = true
+		col.DisablePing = c.GetDisablePing()
+		return col
 	}
 	d := &snmpx.GoSNMPDialer{
 		Timeout:        c.GetTimeout().AsDuration(),
 		Retries:        int(c.GetRetries()),
 		MaxRepetitions: uint32(c.GetMaxRepetitions()),
+		DeviceQPS:      int(c.GetDeviceQps()),
 	}
-	return snmpx.NewCollector(d)
+	col := snmpx.NewCollector(d)
+	col.DisablePing = c.GetDisablePing()
+	return col
 }

@@ -82,12 +82,19 @@ func (uc *BackupUsecase) Run(ctx context.Context, deviceID uint, trigger string)
 		trigger = "manual"
 	}
 	var cred *WriteCredential
-	if creds, err := uc.ctrl.ListWriteCredentials(ctx); err == nil && len(creds) > 0 {
-		cred = creds[0]
-		for _, c := range creds {
-			if c.Protocol == ProtoSSH {
-				cred = c
-				break
+	if dev.WriteCredentialID > 0 {
+		if c, err := uc.ctrl.GetWriteCredential(ctx, dev.WriteCredentialID); err == nil && c != nil {
+			cred = c
+		}
+	}
+	if cred == nil {
+		if creds, err := uc.ctrl.ListWriteCredentials(ctx); err == nil && len(creds) > 0 {
+			cred = creds[0]
+			for _, c := range creds {
+				if c.Protocol == ProtoSSH {
+					cred = c
+					break
+				}
 			}
 		}
 	}

@@ -27,9 +27,9 @@ func (h3cDriver) Match(sys biz.SysInfo) bool {
 }
 
 func (h3cDriver) ReadHealth(ctx context.Context, sess Session) (cpu, mem, temp int) {
-	return walkMaxInt(ctx, sess, oidH3CEntityCPU, 1, 100),
-		walkMaxInt(ctx, sess, oidH3CEntityMem, 1, 100),
-		walkMaxInt(ctx, sess, oidH3CEntityTemp, 1, 120)
+	return walkMaxInt(ctx, sess, oidH3CEntityCPU, 0, 100),
+		walkMaxInt(ctx, sess, oidH3CEntityMem, 0, 100),
+		walkMaxInt(ctx, sess, oidH3CEntityTemp, 0, 120)
 }
 
 func (h3cDriver) NormalizeInterface(it *biz.Interface) {

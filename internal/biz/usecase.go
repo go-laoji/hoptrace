@@ -420,7 +420,25 @@ func (uc *PollUsecase) PollDevice(ctx context.Context, id uint) error {
 		return ErrCollectFailed(err.Error())
 	}
 	applySnapshot(d, snap)
-	return uc.devices.SaveSnapshot(ctx, d, snap)
+	if err := uc.devices.SaveSnapshot(ctx, d, snap); err != nil {
+		return err
+	}
+	// 光模块收光功率过低(< -24 dBm)自动触发预警
+	if uc.alerts != nil {
+		for _, it := range snap.Interfaces {
+			if it.OpticalPresent && it.OperStatus == "up" && it.OpticalRxDbm != 0 && it.OpticalRxDbm < -24.0 {
+				uc.alerts.Raise(ctx, &Alert{
+					Kind:      AlertOpticalLowPower,
+					Severity:  SeverityWarning,
+					Title:     fmt.Sprintf("光模块收光衰耗告警: %s %s", d.Name, it.Name),
+					Message:   fmt.Sprintf("当前收光功率 %.2f dBm (低于 -24.0 dBm 阈值), 模块型号 %s", it.OpticalRxDbm, it.OpticalModel),
+					TargetKey: fmt.Sprintf("opt:%d:%d", d.ID, it.IfIndex),
+					DeviceID:  d.ID,
+				})
+			}
+		}
+	}
+	return nil
 }
 
 func applySnapshot(d *Device, s *Snapshot) {

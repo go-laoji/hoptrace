@@ -2,7 +2,6 @@ package biz
 
 import (
 	"context"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +19,7 @@ const (
 	ActionSetPortDesc      = "set_port_desc"
 	ActionBlockEndpoint    = "block_endpoint"
 	ActionUnblockEndpoint  = "unblock_endpoint"
+	ActionPoeReset         = "poe_reset"
 )
 
 // 管控工单状态
@@ -36,6 +36,7 @@ const (
 const (
 	ProtoNetconf = "netconf"
 	ProtoSSH     = "ssh"
+	ProtoSNMP    = "snmp"
 	ProtoSim     = "sim"
 )
 
@@ -51,14 +52,17 @@ func ErrControlExecFailed(msg string) error {
 
 // WriteCredential NETCONF/SSH 写通道凭据(与只读 SNMP 凭据隔离)。
 type WriteCredential struct {
-	ID            uint
-	Name          string
-	Protocol      string // netconf / ssh
-	Username      string
-	Password      string
-	Port          int
-	NACWebhookURL string // 可选: iMaster NCE / RADIUS 准入联动回调地址
-	CreatedAt     time.Time
+	ID               uint
+	Name             string
+	Protocol         string // netconf / ssh / snmp
+	Username         string
+	Password         string
+	PrivateKey       string
+	EnablePassword   string
+	SNMPCredentialID uint
+	Port             int
+	NACWebhookURL    string // 可选: iMaster NCE / RADIUS 准入联动回调地址
+	CreatedAt        time.Time
 }
 
 // ControlAction 管控工单 DO。
@@ -124,10 +128,12 @@ type CreateControlInput struct {
 
 // ControlUsecase 管控审批、执行与回滚编排。
 type ControlUsecase struct {
-	repo      ControlRepo
-	devices   DeviceRepo
-	endpoints EndpointRepo
-	exec      ControlExecutor
+	repo               ControlRepo
+	devices            DeviceRepo
+	endpoints          EndpointRepo
+	exec               ControlExecutor
+	ForbidSelfApproval bool
+	BlockPrivateHook   bool
 }
 
 func NewControlUsecase(repo ControlRepo, devices DeviceRepo, endpoints EndpointRepo, exec ControlExecutor) *ControlUsecase {
@@ -145,19 +151,29 @@ func (uc *ControlUsecase) ListWriteCredentials(ctx context.Context) ([]*WriteCre
 func (uc *ControlUsecase) SaveWriteCredential(ctx context.Context, c *WriteCredential) (*WriteCredential, error) {
 	c.Name = strings.TrimSpace(c.Name)
 	c.Username = strings.TrimSpace(c.Username)
-	if c.Name == "" || c.Username == "" {
-		return nil, ErrControlInvalidState
-	}
+	c.Protocol = strings.ToLower(strings.TrimSpace(c.Protocol))
 	if c.Protocol == "" {
-		c.Protocol = ProtoNetconf
+		c.Protocol = ProtoSSH
 	}
-	if c.Protocol != ProtoNetconf && c.Protocol != ProtoSSH {
+	if c.Name == "" {
 		return nil, ErrControlInvalidState
+	}
+	if c.Protocol != ProtoNetconf && c.Protocol != ProtoSSH && c.Protocol != ProtoSNMP {
+		return nil, ErrControlInvalidState
+	}
+	if c.Protocol != ProtoSNMP && c.Username == "" {
+		return nil, ErrControlInvalidState
+	}
+	if err := ValidateWebhookURL(c.NACWebhookURL, uc.BlockPrivateHook); err != nil {
+		return nil, errors.BadRequest(v1.ErrorReason_CONTROL_INVALID_STATE.String(), err.Error())
 	}
 	if c.Port <= 0 {
-		if c.Protocol == ProtoNetconf {
+		switch c.Protocol {
+		case ProtoNetconf:
 			c.Port = 830
-		} else {
+		case ProtoSNMP:
+			c.Port = 161
+		default:
 			c.Port = 22
 		}
 	}
@@ -169,8 +185,17 @@ func (uc *ControlUsecase) SaveWriteCredential(ctx context.Context, c *WriteCrede
 		if c.Password == "" {
 			c.Password = old.Password
 		}
+		if c.PrivateKey == "" {
+			c.PrivateKey = old.PrivateKey
+		}
+		if c.EnablePassword == "" {
+			c.EnablePassword = old.EnablePassword
+		}
+		if c.SNMPCredentialID == 0 {
+			c.SNMPCredentialID = old.SNMPCredentialID
+		}
 		c.CreatedAt = old.CreatedAt
-	} else if c.Password == "" {
+	} else if c.Protocol != ProtoSNMP && c.Password == "" && strings.TrimSpace(c.PrivateKey) == "" {
 		return nil, ErrControlInvalidState
 	}
 	return uc.repo.SaveWriteCredential(ctx, c)
@@ -232,9 +257,9 @@ func (uc *ControlUsecase) CreateAction(ctx context.Context, in CreateControlInpu
 
 	proto := strings.ToLower(strings.TrimSpace(in.Protocol))
 	if proto == "" {
-		proto = ProtoNetconf
+		proto = ProtoSSH
 	}
-	if proto != ProtoNetconf && proto != ProtoSSH && proto != ProtoSim {
+	if proto != ProtoNetconf && proto != ProtoSSH && proto != ProtoSNMP && proto != ProtoSim {
 		return nil, ErrControlInvalidState
 	}
 
@@ -246,13 +271,18 @@ func (uc *ControlUsecase) CreateAction(ctx context.Context, in CreateControlInpu
 	prevVal := ""
 	if ep != nil {
 		epMAC = ep.MAC
-		prevVal = strconv.Itoa(ep.VLAN)
+		if ep.VLAN > 0 {
+			prevVal = strconv.Itoa(ep.VLAN)
+		}
+	}
+	if prevVal == "" && iface != nil && iface.PVID > 0 {
+		prevVal = strconv.Itoa(iface.PVID)
 	}
 	if in.Action == ActionSetPortDesc && iface != nil {
 		prevVal = iface.Alias
 	}
 
-	preview, rollback, err := buildHuaweiCommand(in.Action, proto, ifName, epMAC, in.ParamValue, prevVal)
+	preview, rollback, err := buildVendorCommand(dev.Vendor, in.Action, proto, in.IfIndex, ifName, epMAC, in.ParamValue, prevVal)
 	if err != nil {
 		return nil, err
 	}
@@ -296,6 +326,9 @@ func (uc *ControlUsecase) Approve(ctx context.Context, id uint, autoExecute bool
 	approver := "admin"
 	if c, ok := ClaimsFromContext(ctx); ok && c.Username != "" {
 		approver = c.Username
+	}
+	if uc.ForbidSelfApproval && act.RequestedBy != "" && strings.EqualFold(approver, act.RequestedBy) {
+		return nil, ErrForbidden
 	}
 	act.Status = ControlApproved
 	act.ApprovedBy = approver
@@ -343,7 +376,7 @@ func (uc *ControlUsecase) Execute(ctx context.Context, id uint) (*ControlAction,
 	if err != nil {
 		return nil, err
 	}
-	cred := uc.pickWriteCredential(ctx, act.Protocol)
+	cred := uc.pickWriteCredential(ctx, dev, act.Protocol)
 	out, execErr := uc.exec.Execute(ctx, dev, cred, act.DryRunPreview, act.Protocol)
 	now := time.Now()
 	act.ExecutedAt = &now
@@ -376,7 +409,7 @@ func (uc *ControlUsecase) Rollback(ctx context.Context, id uint) (*ControlAction
 	if err != nil {
 		return nil, err
 	}
-	cred := uc.pickWriteCredential(ctx, act.Protocol)
+	cred := uc.pickWriteCredential(ctx, dev, act.Protocol)
 	out, execErr := uc.exec.Execute(ctx, dev, cred, act.RollbackPreview, act.Protocol)
 	if execErr != nil {
 		act.ResultLog += "\n[rollback failed] " + execErr.Error()
@@ -395,7 +428,12 @@ func (uc *ControlUsecase) Rollback(ctx context.Context, id uint) (*ControlAction
 	return act, nil
 }
 
-func (uc *ControlUsecase) pickWriteCredential(ctx context.Context, protocol string) *WriteCredential {
+func (uc *ControlUsecase) pickWriteCredential(ctx context.Context, dev *Device, protocol string) *WriteCredential {
+	if dev != nil && dev.WriteCredentialID > 0 {
+		if c, err := uc.repo.GetWriteCredential(ctx, dev.WriteCredentialID); err == nil && c != nil {
+			return c
+		}
+	}
 	creds, err := uc.repo.ListWriteCredentials(ctx)
 	if err != nil || len(creds) == 0 {
 		return nil
@@ -440,7 +478,7 @@ func (uc *ControlUsecase) syncEndpointAndNAC(ctx context.Context, act *ControlAc
 
 // checkProtection 保护名单校验: 防止误操作核心/防火墙设备或上联/聚合端口。
 func checkProtection(action string, dev *Device, iface *Interface) error {
-	destructive := action == ActionShutdownPort || action == ActionSetPortVLAN || action == ActionBlockEndpoint
+	destructive := action == ActionShutdownPort || action == ActionSetPortVLAN || action == ActionBlockEndpoint || action == ActionPoeReset
 	if !destructive {
 		return nil
 	}
@@ -456,86 +494,6 @@ func checkProtection(action string, dev *Device, iface *Interface) error {
 	return nil
 }
 
-// buildHuaweiCommand 生成华为 VRP CLI 或 NETCONF XML 预览及对称回滚载荷。
-func buildHuaweiCommand(action, proto, ifName, epMAC, param, prev string) (preview, rollback string, err error) {
-	hwMAC := formatHuaweiMAC(epMAC)
-	switch action {
-	case ActionShutdownPort:
-		if ifName == "" {
-			return "", "", ErrControlInvalidState
-		}
-		if proto == ProtoNetconf {
-			return netconfIfAdmin(ifName, "down"), netconfIfAdmin(ifName, "up"), nil
-		}
-		return fmt.Sprintf("system-view\ninterface %s\n shutdown\nquit", ifName),
-			fmt.Sprintf("system-view\ninterface %s\n undo shutdown\nquit", ifName), nil
-
-	case ActionUndoShutdownPort:
-		if ifName == "" {
-			return "", "", ErrControlInvalidState
-		}
-		if proto == ProtoNetconf {
-			return netconfIfAdmin(ifName, "up"), netconfIfAdmin(ifName, "down"), nil
-		}
-		return fmt.Sprintf("system-view\ninterface %s\n undo shutdown\nquit", ifName),
-			fmt.Sprintf("system-view\ninterface %s\n shutdown\nquit", ifName), nil
-
-	case ActionSetPortVLAN:
-		vlan, e := strconv.Atoi(strings.TrimSpace(param))
-		if ifName == "" || e != nil || vlan < 1 || vlan > 4094 {
-			return "", "", ErrControlInvalidState
-		}
-		oldVLAN := prev
-		if oldVLAN == "" || oldVLAN == "0" {
-			oldVLAN = "1"
-		}
-		return fmt.Sprintf("system-view\ninterface %s\n port default vlan %d\nquit", ifName, vlan),
-			fmt.Sprintf("system-view\ninterface %s\n port default vlan %s\nquit", ifName, oldVLAN), nil
-
-	case ActionSetPortDesc:
-		desc := strings.TrimSpace(param)
-		if ifName == "" || desc == "" {
-			return "", "", ErrControlInvalidState
-		}
-		rb := fmt.Sprintf("system-view\ninterface %s\n undo description\nquit", ifName)
-		if prev != "" {
-			rb = fmt.Sprintf("system-view\ninterface %s\n description %s\nquit", ifName, prev)
-		}
-		return fmt.Sprintf("system-view\ninterface %s\n description %s\nquit", ifName, desc), rb, nil
-
-	case ActionBlockEndpoint:
-		if hwMAC == "" {
-			return "", "", ErrControlInvalidState
-		}
-		vlan := prev
-		if strings.TrimSpace(param) != "" {
-			vlan = strings.TrimSpace(param)
-		}
-		if vlan == "" || vlan == "0" {
-			vlan = "1"
-		}
-		return fmt.Sprintf("system-view\nmac-address blackhole %s vlan %s\nquit", hwMAC, vlan),
-			fmt.Sprintf("system-view\nundo mac-address blackhole %s vlan %s\nquit", hwMAC, vlan), nil
-
-	case ActionUnblockEndpoint:
-		if hwMAC == "" {
-			return "", "", ErrControlInvalidState
-		}
-		vlan := prev
-		if strings.TrimSpace(param) != "" {
-			vlan = strings.TrimSpace(param)
-		}
-		if vlan == "" || vlan == "0" {
-			vlan = "1"
-		}
-		return fmt.Sprintf("system-view\nundo mac-address blackhole %s vlan %s\nquit", hwMAC, vlan),
-			fmt.Sprintf("system-view\nmac-address blackhole %s vlan %s\nquit", hwMAC, vlan), nil
-
-	default:
-		return "", "", ErrControlInvalidState
-	}
-}
-
 func formatHuaweiMAC(mac string) string {
 	m := NormalizeMAC(mac)
 	if m == "" {
@@ -543,8 +501,4 @@ func formatHuaweiMAC(mac string) string {
 	}
 	h := strings.ReplaceAll(m, ":", "")
 	return h[0:4] + "-" + h[4:8] + "-" + h[8:12]
-}
-
-func netconfIfAdmin(ifName, status string) string {
-	return fmt.Sprintf(`<edit-config><target><running/></target><config><ifm xmlns="urn:huawei:yang:huawei-ifm"><interfaces><interface><name>%s</name><ifAdminStatus>%s</ifAdminStatus></interface></interfaces></ifm></config></edit-config>`, ifName, status)
 }

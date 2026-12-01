@@ -96,13 +96,16 @@ func (s *ControlService) ListWriteCredentials(ctx context.Context, _ *emptypb.Em
 
 func (s *ControlService) SaveWriteCredential(ctx context.Context, req *v1.SaveWriteCredentialRequest) (*v1.WriteCredential, error) {
 	c, err := s.uc.SaveWriteCredential(ctx, &biz.WriteCredential{
-		ID:            uint(req.GetId()),
-		Name:          req.GetName(),
-		Protocol:      req.GetProtocol(),
-		Username:      req.GetUsername(),
-		Password:      req.GetPassword(),
-		Port:          int(req.GetPort()),
-		NACWebhookURL: req.GetNacWebhookUrl(),
+		ID:               uint(req.GetId()),
+		Name:             req.GetName(),
+		Protocol:         req.GetProtocol(),
+		Username:         req.GetUsername(),
+		Password:         req.GetPassword(),
+		PrivateKey:       req.GetPrivateKey(),
+		EnablePassword:   req.GetEnablePassword(),
+		SNMPCredentialID: uint(req.GetSnmpCredentialId()),
+		Port:             int(req.GetPort()),
+		NACWebhookURL:    req.GetNacWebhookUrl(),
 	})
 	if err != nil {
 		return nil, err
@@ -152,13 +155,16 @@ func toProtoControlAction(a *biz.ControlAction) *v1.ControlAction {
 
 func toProtoWriteCredential(c *biz.WriteCredential) *v1.WriteCredential {
 	return &v1.WriteCredential{
-		Id:            int64(c.ID),
-		Name:          c.Name,
-		Protocol:      c.Protocol,
-		Username:      c.Username,
-		Port:          int32(c.Port),
-		HasPassword:   c.Password != "",
-		NacWebhookUrl: c.NACWebhookURL,
-		CreatedAt:     c.CreatedAt.Unix(),
+		Id:                int64(c.ID),
+		Name:              c.Name,
+		Protocol:          c.Protocol,
+		Username:          c.Username,
+		Port:              int32(c.Port),
+		HasPassword:       c.Password != "",
+		HasPrivateKey:     c.PrivateKey != "",
+		HasEnablePassword: c.EnablePassword != "",
+		SnmpCredentialId:  int64(c.SNMPCredentialID),
+		NacWebhookUrl:     c.NACWebhookURL,
+		CreatedAt:         c.CreatedAt.Unix(),
 	}
 }

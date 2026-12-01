@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"hoptrace/internal/biz"
@@ -30,14 +31,38 @@ type Dialer interface {
 	Dial(ctx context.Context, t biz.Target) (Session, error)
 }
 
-// GoSNMPDialer 基于 gosnmp 的真实网络采集拨号器。
+// VLANContextDialer 支持按 VLAN Context(SNMPv2c community@vlan 或 SNMPv3 ContextName)建立会话(如 Cisco Per-VLAN FDB)。
+type VLANContextDialer interface {
+	DialVLAN(ctx context.Context, t biz.Target, vlan int) (Session, error)
+}
+
+type v3EngineParam struct {
+	engineID string
+	boots    uint32
+	timeVal  uint32
+	savedAt  time.Time
+}
+
+// GoSNMPDialer 基于 gosnmp 的真实网络采集拨号器(含 SNMPv3 Engine 缓存与单设备 QPS 限速)。
 type GoSNMPDialer struct {
 	Timeout        time.Duration
 	Retries        int
 	MaxRepetitions uint32
+	DeviceQPS      int
+
+	mu      sync.RWMutex
+	engines map[string]v3EngineParam
 }
 
-func (d *GoSNMPDialer) Dial(_ context.Context, t biz.Target) (Session, error) {
+func (d *GoSNMPDialer) Dial(ctx context.Context, t biz.Target) (Session, error) {
+	return d.dialWithVLAN(ctx, t, 0)
+}
+
+func (d *GoSNMPDialer) DialVLAN(ctx context.Context, t biz.Target, vlan int) (Session, error) {
+	return d.dialWithVLAN(ctx, t, vlan)
+}
+
+func (d *GoSNMPDialer) dialWithVLAN(ctx context.Context, t biz.Target, vlan int) (Session, error) {
 	if t.Credential == nil {
 		return nil, fmt.Errorf("missing credential")
 	}
@@ -62,18 +87,23 @@ func (d *GoSNMPDialer) Dial(_ context.Context, t biz.Target) (Session, error) {
 	}
 
 	g := &gosnmp.GoSNMP{
-		Target:         t.IP,
-		Port:           uint16(port),
-		Timeout:        timeout,
-		Retries:        retries,
-		MaxRepetitions: maxRep,
+		Target:             t.IP,
+		Port:               uint16(port),
+		Timeout:            timeout,
+		Retries:            retries,
+		MaxRepetitions:     maxRep,
 		ExponentialTimeout: true,
+		Context:            ctx,
 	}
 
+	engineKey := fmt.Sprintf("%s:%d:%s", t.IP, port, t.Credential.Username)
 	switch strings.ToLower(t.Credential.Version) {
 	case "v3":
 		g.Version = gosnmp.Version3
 		g.SecurityModel = gosnmp.UserSecurityModel
+		if vlan > 0 {
+			g.ContextName = fmt.Sprintf("vlan-%d", vlan)
+		}
 		usp := &gosnmp.UsmSecurityParameters{
 			UserName:                 t.Credential.Username,
 			AuthenticationProtocol:   parseAuthProto(t.Credential.AuthProtocol),
@@ -81,6 +111,13 @@ func (d *GoSNMPDialer) Dial(_ context.Context, t biz.Target) (Session, error) {
 			PrivacyProtocol:          parsePrivProto(t.Credential.PrivProtocol),
 			PrivacyPassphrase:        t.Credential.PrivPassword,
 		}
+		d.mu.RLock()
+		if cached, ok := d.engines[engineKey]; ok && time.Since(cached.savedAt) < 30*time.Minute && cached.engineID != "" {
+			usp.AuthoritativeEngineID = cached.engineID
+			usp.AuthoritativeEngineBoots = cached.boots
+			usp.AuthoritativeEngineTime = cached.timeVal
+		}
+		d.mu.RUnlock()
 		switch {
 		case usp.AuthenticationProtocol != gosnmp.NoAuth && usp.PrivacyProtocol != gosnmp.NoPriv:
 			g.MsgFlags = gosnmp.AuthPriv
@@ -92,25 +129,87 @@ func (d *GoSNMPDialer) Dial(_ context.Context, t biz.Target) (Session, error) {
 		g.SecurityParameters = usp
 	default:
 		g.Version = gosnmp.Version2c
-		g.Community = t.Credential.Community
+		comm := t.Credential.Community
+		if vlan > 0 {
+			comm = fmt.Sprintf("%s@%d", comm, vlan)
+		}
+		g.Community = comm
 	}
 
 	if err := g.Connect(); err != nil {
 		return nil, err
 	}
-	return &goSNMPSession{g: g}, nil
+	var minInterval time.Duration
+	if d.DeviceQPS > 0 {
+		minInterval = time.Second / time.Duration(d.DeviceQPS)
+	}
+	return &goSNMPSession{
+		g:           g,
+		dialer:      d,
+		engineKey:   engineKey,
+		minInterval: minInterval,
+	}, nil
 }
 
 type goSNMPSession struct {
-	g *gosnmp.GoSNMP
+	g           *gosnmp.GoSNMP
+	dialer      *GoSNMPDialer
+	engineKey   string
+	minInterval time.Duration
+	lastOp      time.Time
+}
+
+func (s *goSNMPSession) pace(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if s.minInterval > 0 && !s.lastOp.IsZero() {
+		wait := s.minInterval - time.Since(s.lastOp)
+		if wait > 0 {
+			timer := time.NewTimer(wait)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			case <-timer.C:
+			}
+		}
+	}
+	s.lastOp = time.Now()
+	return nil
+}
+
+func (s *goSNMPSession) cacheEngine() {
+	if s.dialer == nil || s.g.Version != gosnmp.Version3 {
+		return
+	}
+	usp, ok := s.g.SecurityParameters.(*gosnmp.UsmSecurityParameters)
+	if !ok || usp.AuthoritativeEngineID == "" {
+		return
+	}
+	s.dialer.mu.Lock()
+	if s.dialer.engines == nil {
+		s.dialer.engines = make(map[string]v3EngineParam)
+	}
+	s.dialer.engines[s.engineKey] = v3EngineParam{
+		engineID: usp.AuthoritativeEngineID,
+		boots:    usp.AuthoritativeEngineBoots,
+		timeVal:  usp.AuthoritativeEngineTime,
+		savedAt:  time.Now(),
+	}
+	s.dialer.mu.Unlock()
 }
 
 func (s *goSNMPSession) Get(ctx context.Context, oids []string) ([]PDU, error) {
+	if err := s.pace(ctx); err != nil {
+		return nil, err
+	}
 	s.g.Context = ctx
 	pkt, err := s.g.Get(oids)
 	if err != nil {
 		return nil, err
 	}
+	s.cacheEngine()
 	out := make([]PDU, 0, len(pkt.Variables))
 	for _, v := range pkt.Variables {
 		if v.Type == gosnmp.NoSuchObject || v.Type == gosnmp.NoSuchInstance || v.Type == gosnmp.EndOfMibView {
@@ -122,6 +221,9 @@ func (s *goSNMPSession) Get(ctx context.Context, oids []string) ([]PDU, error) {
 }
 
 func (s *goSNMPSession) Walk(ctx context.Context, rootOID string) ([]PDU, error) {
+	if err := s.pace(ctx); err != nil {
+		return nil, err
+	}
 	s.g.Context = ctx
 	root := strings.TrimPrefix(rootOID, ".")
 	var out []PDU
@@ -218,6 +320,17 @@ func pduBytes(p PDU) []byte {
 
 func pduInt64(p PDU) int64 {
 	return gosnmp.ToBigInt(p.Value).Int64()
+}
+
+func pduUint64(p PDU) uint64 {
+	if v, ok := p.Value.(uint64); ok {
+		return v
+	}
+	bi := gosnmp.ToBigInt(p.Value)
+	if bi.Sign() < 0 {
+		return 0
+	}
+	return bi.Uint64()
 }
 
 func pduOID(p PDU) string {
