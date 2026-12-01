@@ -342,6 +342,29 @@ type LinkPO struct {
 
 func (LinkPO) TableName() string { return "links" }
 
+type SiteLayoutPO struct {
+	ID       uint   `gorm:"primaryKey"`
+	Site     string `gorm:"size:100;uniqueIndex:idx_site_layout_dev,priority:1"`
+	DeviceID uint   `gorm:"uniqueIndex:idx_site_layout_dev,priority:2"`
+	PosX     float64
+	PosY     float64
+}
+
+func (SiteLayoutPO) TableName() string { return "topology_site_layouts" }
+
+type TopologySnapshotPO struct {
+	ID        uint      `gorm:"primaryKey"`
+	Name      string    `gorm:"size:200"`
+	Site      string    `gorm:"size:100;index"`
+	NodeCount int
+	LinkCount int
+	Payload   string    `gorm:"type:text"`
+	CreatedBy string    `gorm:"size:100"`
+	CreatedAt time.Time `gorm:"index"`
+}
+
+func (TopologySnapshotPO) TableName() string { return "topology_snapshots" }
+
 type EndpointPO struct {
 	ID              uint       `gorm:"primaryKey"`
 	MAC             string     `gorm:"size:20;uniqueIndex"`

@@ -543,6 +543,39 @@ type NodePos struct {
 	Y        float64
 }
 
+// TopologySnapshot 拓扑历史快照(用于变更对比与回溯)。
+type TopologySnapshot struct {
+	ID        uint
+	Name      string
+	Site      string
+	NodeCount int
+	LinkCount int
+	Payload   string // JSON 序列化的 Topology
+	CreatedBy string
+	CreatedAt time.Time
+}
+
+type TopologyDiffItem struct {
+	Change     string // added / removed / changed
+	TargetType string // node / link
+	Key        string
+	Name       string
+	Before     string
+	After      string
+}
+
+type TopologyDiffResult struct {
+	From         *TopologySnapshot
+	To           *TopologySnapshot
+	AddedNodes   int
+	RemovedNodes int
+	ChangedNodes int
+	AddedLinks   int
+	RemovedLinks int
+	ChangedLinks int
+	Items        []TopologyDiffItem
+}
+
 type EndpointImportRow struct {
 	MAC    string
 	Name   string

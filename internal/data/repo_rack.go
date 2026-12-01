@@ -231,14 +231,19 @@ func (r *rackRepo) Update(ctx context.Context, rk *biz.Rack) (*biz.Rack, error) 
 }
 
 func (r *rackRepo) Delete(ctx context.Context, id uint) error {
-	res := r.data.db.WithContext(ctx).Delete(&RackPO{}, id)
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return biz.ErrRackNotFound
-	}
-	return nil
+	return r.data.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var po RackPO
+		if err := tx.First(&po, id).Error; err != nil {
+			if err == gorm.ErrRecordNotFound {
+				return biz.ErrRackNotFound
+			}
+			return err
+		}
+		clear := map[string]any{"rack_id": 0, "rack_u_start": 0, "rack_u_height": 0, "rack_side": ""}
+		_ = tx.Model(&DevicePO{}).Where("rack_id = ?", id).Updates(clear).Error
+		_ = tx.Model(&EndpointPO{}).Where("rack_id = ?", id).Updates(clear).Error
+		return tx.Delete(&RackPO{}, id).Error
+	})
 }
 
 func (r *rackRepo) ListMountedDevices(ctx context.Context, rackID uint) ([]*biz.Device, error) {

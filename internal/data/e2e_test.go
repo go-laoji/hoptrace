@@ -34,7 +34,7 @@ func TestEndToEndDiscoveryWithHuaweiSim(t *testing.T) {
 	bus := biz.NewEventBus()
 	alertRepo := NewAlertRepo(d)
 	alertUC := biz.NewAlertUsecase(alertRepo, NewAlertNotifier(), bus)
-	topoUC := biz.NewTopologyUsecase(devRepo, topoRepo, epRepo, opts)
+	topoUC := biz.NewTopologyUsecase(devRepo, topoRepo, epRepo, nil, opts)
 	epUC := biz.NewEndpointUsecase(epRepo, devRepo, alertUC, opts)
 	pollUC := biz.NewPollUsecase(devRepo, credRepo, collector, topoUC, epUC, alertUC, bus, opts)
 	credUC := biz.NewCredentialUsecase(credRepo)
@@ -161,7 +161,7 @@ func TestEndToEndDiscoveryWithHuaweiSim(t *testing.T) {
 	if err != nil || !tr.Found || len(tr.Hops) < 3 {
 		t.Fatalf("TracePath failed: err=%v tr=%+v", err, tr)
 	}
-	if err := topoUC.SaveLayout(ctx, []biz.NodePos{{DeviceID: target.DeviceID, X: 120, Y: 240}}); err != nil {
+	if err := topoUC.SaveLayout(ctx, "", []biz.NodePos{{DeviceID: target.DeviceID, X: 120, Y: 240}}); err != nil {
 		t.Fatalf("SaveLayout: %v", err)
 	}
 

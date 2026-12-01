@@ -2,6 +2,7 @@ package biz
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strconv"
@@ -19,12 +20,17 @@ type TopologyUsecase struct {
 	devices   DeviceRepo
 	topo      TopologyRepo
 	endpoints EndpointRepo
+	alerts    *AlertUsecase
 	opts      Options
 	mu        sync.Mutex
 }
 
-func NewTopologyUsecase(devices DeviceRepo, topo TopologyRepo, endpoints EndpointRepo, opts Options) *TopologyUsecase {
-	return &TopologyUsecase{devices: devices, topo: topo, endpoints: endpoints, opts: opts.withDefaults()}
+func NewTopologyUsecase(devices DeviceRepo, topo TopologyRepo, endpoints EndpointRepo, alerts *AlertUsecase, opts Options) *TopologyUsecase {
+	return &TopologyUsecase{devices: devices, topo: topo, endpoints: endpoints, alerts: alerts, opts: opts.withDefaults()}
+}
+
+func (uc *TopologyUsecase) SetAlerts(a *AlertUsecase) {
+	uc.alerts = a
 }
 
 // Rebuild 依据最新 LLDP/FDB 快照重建链路,必要时创建占位设备并二次融合。
@@ -52,9 +58,128 @@ func (uc *TopologyUsecase) Rebuild(ctx context.Context) error {
 		if err := uc.topo.SaveTopology(ctx, res, now); err != nil {
 			return err
 		}
+		uc.evaluateTopologyAlerts(ctx, in, res)
 		return uc.topo.PurgeStaleLinks(ctx, now.Add(-7*24*time.Hour))
 	}
 	return nil
+}
+
+// evaluateTopologyAlerts 基于最新拓扑快照评估链路断开、疑似私接小交换机与 IP 冲突告警，并自动恢复已消除项。
+func (uc *TopologyUsecase) evaluateTopologyAlerts(ctx context.Context, in *TopoInput, res *TopoResult) {
+	if uc.alerts == nil || in == nil || res == nil {
+		return
+	}
+	devByID := make(map[uint]*Device, len(in.Devices))
+	for _, d := range in.Devices {
+		devByID[d.ID] = d
+	}
+	ifByKey := make(map[IfKey]*Interface, len(in.Interfaces))
+	for _, it := range in.Interfaces {
+		ifByKey[IfKey{it.DeviceID, it.IfIndex}] = it
+	}
+
+	// 1. 链路断开告警 (AlertLinkDown)
+	activeDownLinks := map[string]bool{}
+	for _, l := range res.Links {
+		if l.Status == LinkDown {
+			activeDownLinks[l.Key] = true
+			aName, bName := fmt.Sprintf("dev#%d", l.ADeviceID), fmt.Sprintf("dev#%d", l.BDeviceID)
+			var site string
+			if d := devByID[l.ADeviceID]; d != nil {
+				aName = firstNonEmpty(d.Name, d.MgmtIP)
+				site = d.Site
+			}
+			if d := devByID[l.BDeviceID]; d != nil {
+				bName = firstNonEmpty(d.Name, d.MgmtIP)
+			}
+			uc.alerts.Raise(ctx, &Alert{
+				Kind:      AlertLinkDown,
+				Severity:  SeverityCritical,
+				Title:     fmt.Sprintf("链路断开: %s(%s) <-> %s(%s)", aName, l.AIfName, bName, l.BIfName),
+				Message:   fmt.Sprintf("拓扑链路 %s 状态变为 down", l.Key),
+				TargetKey: l.Key,
+				DeviceID:  l.ADeviceID,
+				Site:      site,
+			})
+		}
+	}
+	uc.alerts.SyncKindAutoResolve(ctx, AlertLinkDown, activeDownLinks, "链路状态已恢复正常")
+
+	// 2. 疑似私接小交换机/HUB 告警 (AlertSuspectHub)
+	activeSuspects := map[string]bool{}
+	for key, info := range res.IfInfos {
+		if info.Kind != IfKindSuspect {
+			continue
+		}
+		tk := fmt.Sprintf("%d:%d", key.DeviceID, key.IfIndex)
+		activeSuspects[tk] = true
+		devName, site, ifName := fmt.Sprintf("dev#%d", key.DeviceID), "", strconv.Itoa(key.IfIndex)
+		if d := devByID[key.DeviceID]; d != nil {
+			devName = firstNonEmpty(d.Name, d.MgmtIP)
+			site = d.Site
+		}
+		if it := ifByKey[key]; it != nil && it.Name != "" {
+			ifName = it.Name
+		}
+		uc.alerts.Raise(ctx, &Alert{
+			Kind:      AlertSuspectHub,
+			Severity:  SeverityWarning,
+			Title:     fmt.Sprintf("疑似私接小交换机: %s %s (%d MAC)", devName, ifName, info.MACCount),
+			Message:   fmt.Sprintf("接入端口 %s 学习到 %d 个 MAC 地址，超过阈值 %d", ifName, info.MACCount, in.Threshold),
+			TargetKey: tk,
+			DeviceID:  key.DeviceID,
+			Site:      site,
+		})
+	}
+	uc.alerts.SyncKindAutoResolve(ctx, AlertSuspectHub, activeSuspects, "端口 MAC 数量已恢复正常")
+
+	// 3. IP 冲突检测 (AlertIPConflict): 同一 IP 在 ARP 表中对应 >=2 个不同有效 MAC
+	ipMACs := map[string]map[string]bool{}
+	ipDev := map[string]uint{}
+	for _, a := range in.Arp {
+		if !ValidEndpointIP(a.IP) || !ValidEndpointMAC(a.MAC) {
+			continue
+		}
+		// 过滤 VRRP/HSRP 虚拟 MAC (00:00:5e:00:01:xx / 00:00:0c:07:ac:xx)
+		lm := strings.ToLower(a.MAC)
+		if strings.HasPrefix(lm, "00:00:5e:00:01:") || strings.HasPrefix(lm, "00:00:0c:07:ac:") {
+			continue
+		}
+		if ipMACs[a.IP] == nil {
+			ipMACs[a.IP] = map[string]bool{}
+		}
+		ipMACs[a.IP][a.MAC] = true
+		if ipDev[a.IP] == 0 {
+			ipDev[a.IP] = a.DeviceID
+		}
+	}
+	activeConflicts := map[string]bool{}
+	for ip, macSet := range ipMACs {
+		if len(macSet) < 2 {
+			continue
+		}
+		activeConflicts[ip] = true
+		macs := make([]string, 0, len(macSet))
+		for m := range macSet {
+			macs = append(macs, m)
+		}
+		sort.Strings(macs)
+		devID := ipDev[ip]
+		var site string
+		if d := devByID[devID]; d != nil {
+			site = d.Site
+		}
+		uc.alerts.Raise(ctx, &Alert{
+			Kind:      AlertIPConflict,
+			Severity:  SeverityCritical,
+			Title:     fmt.Sprintf("IP 地址冲突: %s", ip),
+			Message:   fmt.Sprintf("ARP 表检测到 IP %s 同时绑定多个 MAC: %s", ip, strings.Join(macs, ", ")),
+			TargetKey: ip,
+			DeviceID:  devID,
+			Site:      site,
+		})
+	}
+	uc.alerts.SyncKindAutoResolve(ctx, AlertIPConflict, activeConflicts, "IP 地址冲突已消除")
 }
 
 func (uc *TopologyUsecase) load(ctx context.Context, now time.Time) (*TopoInput, error) {
@@ -117,6 +242,10 @@ func (uc *TopologyUsecase) Get(ctx context.Context, expand []uint, all bool, sit
 	for _, d := range devs {
 		devByID[d.ID] = d
 	}
+	var siteLayout map[uint]NodePos
+	if site != "" {
+		siteLayout, _ = uc.topo.GetSiteLayout(ctx, site)
+	}
 	inSite := map[uint]bool{}
 	addDeviceNode := func(d *Device) {
 		if d == nil || inSite[d.ID] {
@@ -127,10 +256,18 @@ func (uc *TopologyUsecase) Get(ctx context.Context, expand []uint, all bool, sit
 		if name == "" {
 			name = d.MgmtIP
 		}
+		posX, posY, hasPos := d.PosX, d.PosY, d.HasPos
+		if site != "" {
+			if p, ok := siteLayout[d.ID]; ok {
+				posX, posY, hasPos = p.X, p.Y, true
+			} else {
+				posX, posY, hasPos = 0, 0, false
+			}
+		}
 		out.Nodes = append(out.Nodes, &TopoNode{
 			ID: devNodeID(d.ID), Kind: "device", RefID: d.ID, Name: name, IP: d.MgmtIP, Role: d.Role,
 			Family: d.Family, Status: d.Status, Vendor: d.Vendor, Model: d.Model, Managed: d.Managed,
-			EndpointCount: counts[d.ID], PosX: d.PosX, PosY: d.PosY, HasPos: d.HasPos,
+			EndpointCount: counts[d.ID], PosX: posX, PosY: posY, HasPos: hasPos,
 		})
 	}
 	for _, d := range devs {
@@ -173,6 +310,7 @@ func (uc *TopologyUsecase) Get(ctx context.Context, expand []uint, all bool, sit
 			ID: "l" + strconv.Itoa(int(l.ID)), Source: devNodeID(l.ADeviceID), Target: devNodeID(l.BDeviceID),
 			SourcePort: l.AIfName, TargetPort: l.BIfName, Kind: l.Kind, Confidence: l.Confidence,
 			Status: l.Status, Members: l.Members, InBps: inBps, OutBps: outBps, UtilizationPct: util,
+			Manual: l.Manual, RawID: l.ID, STPState: l.STPState, Note: l.Note,
 		})
 	}
 	var ids []uint
@@ -238,14 +376,199 @@ func (uc *TopologyUsecase) Get(ctx context.Context, expand []uint, all bool, sit
 
 func devNodeID(id uint) string { return "d" + strconv.Itoa(int(id)) }
 
-// SaveLayout 持久化拓扑节点手工拖拽坐标。
-func (uc *TopologyUsecase) SaveLayout(ctx context.Context, positions []NodePos) error {
+// SaveLayout 持久化拓扑节点手工拖拽坐标(支持按站点独立保存)。
+func (uc *TopologyUsecase) SaveLayout(ctx context.Context, site string, positions []NodePos) error {
+	site = strings.TrimSpace(site)
+	if site != "" {
+		return uc.topo.SaveSiteLayout(ctx, site, positions)
+	}
 	return uc.devices.SaveLayout(ctx, positions)
 }
 
-// ResetLayout 清除自定义拓扑坐标，恢复自动布局。
-func (uc *TopologyUsecase) ResetLayout(ctx context.Context) error {
+// ResetLayout 清除自定义拓扑坐标，恢复自动布局(支持按站点独立重置)。
+func (uc *TopologyUsecase) ResetLayout(ctx context.Context, site string) error {
+	site = strings.TrimSpace(site)
+	if site != "" {
+		return uc.topo.ResetSiteLayout(ctx, site)
+	}
 	return uc.devices.ResetLayout(ctx)
+}
+
+// CreateManualLink 手工创建持久拓扑链路(不受自动发现覆盖)。
+func (uc *TopologyUsecase) CreateManualLink(ctx context.Context, l *Link) (*Link, error) {
+	if l == nil || l.ADeviceID == 0 || l.BDeviceID == 0 || l.ADeviceID == l.BDeviceID {
+		return nil, ErrLinkInvalid
+	}
+	if _, err := uc.devices.Get(ctx, l.ADeviceID); err != nil {
+		return nil, err
+	}
+	if _, err := uc.devices.Get(ctx, l.BDeviceID); err != nil {
+		return nil, err
+	}
+	if l.AIfName == "" && l.AIfIndex > 0 {
+		l.AIfName = strconv.Itoa(l.AIfIndex)
+	}
+	if l.BIfName == "" && l.BIfIndex > 0 {
+		l.BIfName = strconv.Itoa(l.BIfIndex)
+	}
+	if l.AIfName == "" {
+		l.AIfName = "manual"
+	}
+	if l.BIfName == "" {
+		l.BIfName = "manual"
+	}
+	l.Manual = true
+	return uc.topo.CreateManualLink(ctx, l)
+}
+
+func (uc *TopologyUsecase) DeleteManualLink(ctx context.Context, id uint) error {
+	return uc.topo.DeleteManualLink(ctx, id)
+}
+
+// CreateSnapshot 保存当前拓扑快照(JSON 序列化)。
+func (uc *TopologyUsecase) CreateSnapshot(ctx context.Context, name, site, createdBy string) (*TopologySnapshot, error) {
+	topo, err := uc.Get(ctx, nil, false, site)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(topo)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(name) == "" {
+		name = "快照 " + time.Now().Format("2006-01-02 15:04:05")
+	}
+	return uc.topo.CreateSnapshot(ctx, &TopologySnapshot{
+		Name:      strings.TrimSpace(name),
+		Site:      strings.TrimSpace(site),
+		NodeCount: len(topo.Nodes),
+		LinkCount: len(topo.Links),
+		Payload:   string(raw),
+		CreatedBy: createdBy,
+		CreatedAt: time.Now(),
+	})
+}
+
+func (uc *TopologyUsecase) ListSnapshots(ctx context.Context, site string, limit int) ([]*TopologySnapshot, error) {
+	return uc.topo.ListSnapshots(ctx, strings.TrimSpace(site), limit)
+}
+
+func (uc *TopologyUsecase) DeleteSnapshot(ctx context.Context, id uint) error {
+	return uc.topo.DeleteSnapshot(ctx, id)
+}
+
+// DiffSnapshots 对比两个拓扑快照(toID==0 表示与当前实时拓扑对比)。
+func (uc *TopologyUsecase) DiffSnapshots(ctx context.Context, fromID, toID uint, site string) (*TopologyDiffResult, error) {
+	fromSnap, err := uc.topo.GetSnapshot(ctx, fromID)
+	if err != nil {
+		return nil, err
+	}
+	var fromTopo Topology
+	if err := json.Unmarshal([]byte(fromSnap.Payload), &fromTopo); err != nil {
+		return nil, err
+	}
+	var toSnap *TopologySnapshot
+	var toTopo Topology
+	if toID > 0 {
+		toSnap, err = uc.topo.GetSnapshot(ctx, toID)
+		if err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(toSnap.Payload), &toTopo); err != nil {
+			return nil, err
+		}
+	} else {
+		effSite := site
+		if effSite == "" {
+			effSite = fromSnap.Site
+		}
+		cur, err := uc.Get(ctx, nil, false, effSite)
+		if err != nil {
+			return nil, err
+		}
+		toTopo = *cur
+		toSnap = &TopologySnapshot{
+			ID: 0, Name: "当前实时拓扑", Site: effSite,
+			NodeCount: len(cur.Nodes), LinkCount: len(cur.Links), CreatedAt: time.Now(),
+		}
+	}
+
+	res := &TopologyDiffResult{From: fromSnap, To: toSnap}
+	fromNodes := make(map[string]*TopoNode, len(fromTopo.Nodes))
+	for _, n := range fromTopo.Nodes {
+		fromNodes[n.ID] = n
+	}
+	toNodes := make(map[string]*TopoNode, len(toTopo.Nodes))
+	for _, n := range toTopo.Nodes {
+		toNodes[n.ID] = n
+	}
+	for id, n := range toNodes {
+		if old, ok := fromNodes[id]; !ok {
+			res.AddedNodes++
+			res.Items = append(res.Items, TopologyDiffItem{
+				Change: "added", TargetType: "node", Key: id, Name: n.Name,
+				After: fmt.Sprintf("%s (%s/%s)", n.IP, n.Role, n.Status),
+			})
+		} else if old.Status != n.Status || old.Role != n.Role || old.Name != n.Name {
+			res.ChangedNodes++
+			res.Items = append(res.Items, TopologyDiffItem{
+				Change: "changed", TargetType: "node", Key: id, Name: n.Name,
+				Before: fmt.Sprintf("%s (%s/%s)", old.Name, old.Role, old.Status),
+				After:  fmt.Sprintf("%s (%s/%s)", n.Name, n.Role, n.Status),
+			})
+		}
+	}
+	for id, old := range fromNodes {
+		if _, ok := toNodes[id]; !ok {
+			res.RemovedNodes++
+			res.Items = append(res.Items, TopologyDiffItem{
+				Change: "removed", TargetType: "node", Key: id, Name: old.Name,
+				Before: fmt.Sprintf("%s (%s/%s)", old.IP, old.Role, old.Status),
+			})
+		}
+	}
+
+	linkKey := func(l *TopoLink) string {
+		a, b := l.Source+":"+l.SourcePort, l.Target+":"+l.TargetPort
+		if a > b {
+			a, b = b, a
+		}
+		return a + "<->" + b
+	}
+	fromLinks := make(map[string]*TopoLink, len(fromTopo.Links))
+	for _, l := range fromTopo.Links {
+		fromLinks[linkKey(l)] = l
+	}
+	toLinks := make(map[string]*TopoLink, len(toTopo.Links))
+	for _, l := range toTopo.Links {
+		toLinks[linkKey(l)] = l
+	}
+	for k, l := range toLinks {
+		if old, ok := fromLinks[k]; !ok {
+			res.AddedLinks++
+			res.Items = append(res.Items, TopologyDiffItem{
+				Change: "added", TargetType: "link", Key: k, Name: k,
+				After: fmt.Sprintf("status=%s kind=%s stp=%s", l.Status, l.Kind, l.STPState),
+			})
+		} else if old.Status != l.Status || old.STPState != l.STPState || old.Kind != l.Kind {
+			res.ChangedLinks++
+			res.Items = append(res.Items, TopologyDiffItem{
+				Change: "changed", TargetType: "link", Key: k, Name: k,
+				Before: fmt.Sprintf("status=%s kind=%s stp=%s", old.Status, old.Kind, old.STPState),
+				After:  fmt.Sprintf("status=%s kind=%s stp=%s", l.Status, l.Kind, l.STPState),
+			})
+		}
+	}
+	for k, old := range fromLinks {
+		if _, ok := toLinks[k]; !ok {
+			res.RemovedLinks++
+			res.Items = append(res.Items, TopologyDiffItem{
+				Change: "removed", TargetType: "link", Key: k, Name: k,
+				Before: fmt.Sprintf("status=%s kind=%s stp=%s", old.Status, old.Kind, old.STPState),
+			})
+		}
+	}
+	return res, nil
 }
 
 // TracePath 基于当前活跃拓扑链路做 BFS 最短路径追踪。
@@ -330,42 +653,57 @@ func (uc *TopologyUsecase) TracePath(ctx context.Context, source, target string)
 	}
 
 	type edge struct {
-		to       uint
-		linkID   string
-		localIf  string
-		remoteIf string
+		to         uint
+		linkID     string
+		localIf    string
+		remoteIf   string
+		stpBlocked bool
 	}
 	adj := map[uint][]edge{}
 	for _, l := range links {
-		if l.Status == LinkStale {
+		if l.Status == LinkStale || l.Status == LinkDown {
 			continue
 		}
+		stpLower := strings.ToLower(strings.TrimSpace(l.STPState))
+		blocked := stpLower == "blocking" || stpLower == "discarding"
 		lid := "l" + strconv.Itoa(int(l.ID))
-		adj[l.ADeviceID] = append(adj[l.ADeviceID], edge{l.BDeviceID, lid, l.AIfName, l.BIfName})
-		adj[l.BDeviceID] = append(adj[l.BDeviceID], edge{l.ADeviceID, lid, l.BIfName, l.AIfName})
+		adj[l.ADeviceID] = append(adj[l.ADeviceID], edge{l.BDeviceID, lid, l.AIfName, l.BIfName, blocked})
+		adj[l.BDeviceID] = append(adj[l.BDeviceID], edge{l.ADeviceID, lid, l.BIfName, l.AIfName, blocked})
 	}
 
-	// BFS
+	// 优先避开 STP 阻塞链路的 BFS；若无纯转发路径则回退允许经过 STP 阻塞链路并提示
 	type prevInfo struct {
 		from uint
 		e    edge
 	}
-	visited := map[uint]bool{srcDev.ID: true}
-	prev := map[uint]prevInfo{}
-	queue := []uint{srcDev.ID}
-	for len(queue) > 0 && !visited[dstDev.ID] {
-		cur := queue[0]
-		queue = queue[1:]
-		for _, e := range adj[cur] {
-			if !visited[e.to] {
-				visited[e.to] = true
-				prev[e.to] = prevInfo{from: cur, e: e}
-				queue = append(queue, e.to)
+	runBFS := func(allowBlocked bool) (map[uint]bool, map[uint]prevInfo) {
+		visited := map[uint]bool{srcDev.ID: true}
+		prev := map[uint]prevInfo{}
+		queue := []uint{srcDev.ID}
+		for len(queue) > 0 && !visited[dstDev.ID] {
+			cur := queue[0]
+			queue = queue[1:]
+			for _, e := range adj[cur] {
+				if e.stpBlocked && !allowBlocked {
+					continue
+				}
+				if !visited[e.to] {
+					visited[e.to] = true
+					prev[e.to] = prevInfo{from: cur, e: e}
+					queue = append(queue, e.to)
+				}
 			}
 		}
+		return visited, prev
+	}
+	usedSTPBlocked := false
+	visited, prev := runBFS(false)
+	if !visited[dstDev.ID] {
+		visited, prev = runBFS(true)
+		usedSTPBlocked = visited[dstDev.ID]
 	}
 	if !visited[dstDev.ID] {
-		return &TraceResult{Found: false, Message: fmt.Sprintf("设备 %s 与 %s 之间暂无连通路径", srcDev.Name, dstDev.Name)}, nil
+		return &TraceResult{Found: false, Message: fmt.Sprintf("设备 %s 与 %s 之间暂无连通路径(已排除断开链路)", srcDev.Name, dstDev.Name)}, nil
 	}
 
 	// 回溯设备路径
@@ -425,6 +763,9 @@ func (uc *TopologyUsecase) TracePath(ctx context.Context, source, target string)
 		res.LinkIDs = append(res.LinkIDs, alid)
 	}
 	res.Message = fmt.Sprintf("共经过 %d 跳", len(res.Hops))
+	if usedSTPBlocked {
+		res.Message += "（注意：当前路径包含 STP 阻塞备份链路）"
+	}
 	return res, nil
 }
 

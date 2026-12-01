@@ -39,7 +39,7 @@ func TestAgentDispatchAndSnapshotReportFlow(t *testing.T) {
 	col.Simulate = true
 
 	alertUC := biz.NewAlertUsecase(alertRepo, data.NewAlertNotifier(), bus)
-	topoUC := biz.NewTopologyUsecase(devRepo, topoRepo, epRepo, opts)
+	topoUC := biz.NewTopologyUsecase(devRepo, topoRepo, epRepo, nil, opts)
 	epUC := biz.NewEndpointUsecase(epRepo, devRepo, alertUC, opts)
 	pollUC := biz.NewPollUsecase(devRepo, credRepo, col, topoUC, epUC, alertUC, bus, opts)
 	ctrlUC := biz.NewControlUsecase(ctrlRepo, devRepo, epRepo, data.NewControlExecutor(&conf.Collector{Simulate: true}))

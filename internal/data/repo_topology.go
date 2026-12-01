@@ -2,11 +2,13 @@ package data
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"hoptrace/internal/biz"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type topologyRepo struct {
@@ -223,4 +225,140 @@ func (r *topologyRepo) PurgeStaleLinks(ctx context.Context, before time.Time) er
 	return r.data.db.WithContext(ctx).
 		Where("manual = ? AND status = ? AND last_seen < ?", false, biz.LinkStale, before).
 		Delete(&LinkPO{}).Error
+}
+
+func (r *topologyRepo) CreateManualLink(ctx context.Context, l *biz.Link) (*biz.Link, error) {
+	now := time.Now()
+	if l.Key == "" {
+		aDev, aIf, bDev, bIf := l.ADeviceID, l.AIfIndex, l.BDeviceID, l.BIfIndex
+		if aDev > bDev || (aDev == bDev && aIf > bIf) {
+			aDev, aIf, bDev, bIf = bDev, bIf, aDev, aIf
+		}
+		l.Key = fmt.Sprintf("manual:%d:%d|%d:%d:%d", aDev, aIf, bDev, bIf, now.UnixNano())
+	}
+	if l.Kind == "" {
+		l.Kind = "manual"
+	}
+	if l.Status == "" {
+		l.Status = biz.LinkUp
+	}
+	po := &LinkPO{
+		Key:        l.Key,
+		ADeviceID:  l.ADeviceID,
+		AIfIndex:   l.AIfIndex,
+		AIfName:    l.AIfName,
+		BDeviceID:  l.BDeviceID,
+		BIfIndex:   l.BIfIndex,
+		BIfName:    l.BIfName,
+		Kind:       l.Kind,
+		Confidence: 1.0,
+		Status:     l.Status,
+		Members:    StringList(l.Members),
+		Manual:     true,
+		STPState:   l.STPState,
+		Note:       l.Note,
+		FirstSeen:  now,
+		LastSeen:   now,
+	}
+	if err := r.data.db.WithContext(ctx).Create(po).Error; err != nil {
+		return nil, err
+	}
+	return linkToBiz(po), nil
+}
+
+func (r *topologyRepo) DeleteManualLink(ctx context.Context, id uint) error {
+	res := r.data.db.WithContext(ctx).Where("id = ? AND manual = ?", id, true).Delete(&LinkPO{})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return biz.ErrLinkNotFound
+	}
+	return nil
+}
+
+func (r *topologyRepo) GetSiteLayout(ctx context.Context, site string) (map[uint]biz.NodePos, error) {
+	var pos []SiteLayoutPO
+	if err := r.data.db.WithContext(ctx).Where("site = ?", site).Find(&pos).Error; err != nil {
+		return nil, err
+	}
+	out := make(map[uint]biz.NodePos, len(pos))
+	for _, p := range pos {
+		out[p.DeviceID] = biz.NodePos{DeviceID: p.DeviceID, X: p.PosX, Y: p.PosY}
+	}
+	return out, nil
+}
+
+func (r *topologyRepo) SaveSiteLayout(ctx context.Context, site string, positions []biz.NodePos) error {
+	if len(positions) == 0 {
+		return nil
+	}
+	rows := make([]SiteLayoutPO, 0, len(positions))
+	for _, p := range positions {
+		rows = append(rows, SiteLayoutPO{Site: site, DeviceID: p.DeviceID, PosX: p.X, PosY: p.Y})
+	}
+	return r.data.db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "site"}, {Name: "device_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"pos_x", "pos_y"}),
+	}).CreateInBatches(rows, 200).Error
+}
+
+func (r *topologyRepo) ResetSiteLayout(ctx context.Context, site string) error {
+	return r.data.db.WithContext(ctx).Where("site = ?", site).Delete(&SiteLayoutPO{}).Error
+}
+
+func snapshotToBiz(p *TopologySnapshotPO) *biz.TopologySnapshot {
+	return &biz.TopologySnapshot{
+		ID: p.ID, Name: p.Name, Site: p.Site, NodeCount: p.NodeCount, LinkCount: p.LinkCount,
+		Payload: p.Payload, CreatedBy: p.CreatedBy, CreatedAt: p.CreatedAt,
+	}
+}
+
+func (r *topologyRepo) CreateSnapshot(ctx context.Context, s *biz.TopologySnapshot) (*biz.TopologySnapshot, error) {
+	po := &TopologySnapshotPO{
+		Name: s.Name, Site: s.Site, NodeCount: s.NodeCount, LinkCount: s.LinkCount,
+		Payload: s.Payload, CreatedBy: s.CreatedBy, CreatedAt: s.CreatedAt,
+	}
+	if po.CreatedAt.IsZero() {
+		po.CreatedAt = time.Now()
+	}
+	if err := r.data.db.WithContext(ctx).Create(po).Error; err != nil {
+		return nil, err
+	}
+	return snapshotToBiz(po), nil
+}
+
+func (r *topologyRepo) GetSnapshot(ctx context.Context, id uint) (*biz.TopologySnapshot, error) {
+	var po TopologySnapshotPO
+	if err := r.data.db.WithContext(ctx).First(&po, id).Error; err != nil {
+		if err == gorm.ErrRecordNotFound {
+			return nil, biz.ErrSnapshotNotFound
+		}
+		return nil, err
+	}
+	return snapshotToBiz(&po), nil
+}
+
+func (r *topologyRepo) ListSnapshots(ctx context.Context, site string, limit int) ([]*biz.TopologySnapshot, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	q := r.data.db.WithContext(ctx).Model(&TopologySnapshotPO{}).
+		Select("id, name, site, node_count, link_count, created_by, created_at")
+	if site != "" {
+		q = q.Where("site = ?", site)
+	}
+	var pos []TopologySnapshotPO
+	if err := q.Order("id desc").Limit(limit).Find(&pos).Error; err != nil {
+		return nil, err
+	}
+	out := make([]*biz.TopologySnapshot, 0, len(pos))
+	for i := range pos {
+		out = append(out, snapshotToBiz(&pos[i]))
+	}
+	return out, nil
+}
+
+func (r *topologyRepo) DeleteSnapshot(ctx context.Context, id uint) error {
+	return r.data.db.WithContext(ctx).Delete(&TopologySnapshotPO{}, id).Error
 }

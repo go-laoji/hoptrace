@@ -330,14 +330,22 @@ func (r *siteRepo) Update(ctx context.Context, s *biz.Site, oldName string) (*bi
 }
 
 func (r *siteRepo) Delete(ctx context.Context, id uint) error {
-	res := r.data.db.WithContext(ctx).Delete(&SitePO{}, id)
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return biz.ErrSiteNotFound
-	}
-	return nil
+	return r.data.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var po SitePO
+		if err := tx.First(&po, id).Error; err != nil {
+			if err == gorm.ErrRecordNotFound {
+				return biz.ErrSiteNotFound
+			}
+			return err
+		}
+		if po.Name != "" {
+			_ = tx.Model(&DevicePO{}).Where("site = ?", po.Name).Update("site", "").Error
+			_ = tx.Model(&EndpointPO{}).Where("site = ?", po.Name).Update("site", "").Error
+			_ = tx.Model(&WirelessAPPO{}).Where("site = ?", po.Name).Update("site", "").Error
+			_ = tx.Where("site = ?", po.Name).Delete(&SiteLayoutPO{}).Error
+		}
+		return tx.Delete(&SitePO{}, id).Error
+	})
 }
 
 func (r *siteRepo) AssignDevices(ctx context.Context, siteName string, deviceIDs []uint) error {

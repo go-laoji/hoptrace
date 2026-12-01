@@ -16,7 +16,7 @@ func TestTrapDebounceAndOIDMatch(t *testing.T) {
 	srv := NewTrapServer(&conf.Collector{
 		TrapAddr:     "127.0.0.1:0",
 		TrapDebounce: durationpb.New(40 * time.Millisecond),
-	}, nil, nil, nil)
+	}, nil, nil, nil, nil)
 
 	var calls atomic.Int32
 	srv.onNotify = func(ip, trapOID string) {

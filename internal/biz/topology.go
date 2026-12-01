@@ -710,6 +710,31 @@ func BuildTopology(in TopoInput) *TopoResult {
 		}
 	}
 
+	// 链路 STP 状态聚合(任一端为 blocking/discarding 即标注阻塞)
+	stpRank := func(s string) int {
+		switch strings.ToLower(strings.TrimSpace(s)) {
+		case "blocking", "discarding":
+			return 4
+		case "broken":
+			return 3
+		case "learning", "listening":
+			return 2
+		case "forwarding":
+			return 1
+		default:
+			return 0
+		}
+	}
+	for _, l := range res.Links {
+		best := l.STPState
+		for _, it := range []*Interface{ifByKey[IfKey{l.ADeviceID, l.AIfIndex}], ifByKey[IfKey{l.BDeviceID, l.BIfIndex}]} {
+			if it != nil && stpRank(it.STPState) > stpRank(best) {
+				best = it.STPState
+			}
+		}
+		l.STPState = best
+	}
+
 	// 接口类别
 	edgeMACs := map[uint]int{}
 	for _, it := range in.Interfaces {
@@ -752,7 +777,7 @@ func BuildTopology(in TopoInput) *TopoResult {
 		role := RoleByFamily(d.Family)
 		if d.Family == FamilySwitch && d.Managed {
 			switch {
-			case fwAdj[d.ID] || in.ArpCounts[d.ID] >= 10:
+			case fwAdj[d.ID] || in.ArpCounts[d.ID] >= 50:
 				role = RoleCore
 			case edgeMACs[d.ID] > 0:
 				role = RoleAccess

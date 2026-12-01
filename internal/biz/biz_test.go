@@ -148,7 +148,7 @@ func TestBuildTopologyLAGAndConfidence(t *testing.T) {
 		Interfaces: ifs,
 		Neighbors:  nbs,
 		MACCounts:  map[IfKey]int{{DeviceID: 2, IfIndex: 10}: 1},
-		ArpCounts:  map[uint]int{1: 20},
+		ArpCounts:  map[uint]int{1: 60},
 		Now:        now,
 	})
 	if len(res.Links) != 1 {

@@ -365,6 +365,10 @@ func (uc *PollUsecase) SetAgentDispatcher(a *AgentUsecase) {
 }
 
 func NewPollUsecase(devices DeviceRepo, creds CredentialRepo, c Collector, topo *TopologyUsecase, eps *EndpointUsecase, alerts *AlertUsecase, bus *EventBus, opts Options) *PollUsecase {
+	if alerts != nil && topo != nil {
+		alerts.SetTopologyContext(devices, topo.topo)
+		topo.SetAlerts(alerts)
+	}
 	return &PollUsecase{
 		devices: devices, creds: creds, collector: c, topo: topo, endpoints: eps, alerts: alerts, bus: bus,
 		opts: opts.withDefaults(), inflight: map[uint]struct{}{},
@@ -434,18 +438,27 @@ func (uc *PollUsecase) PollDevice(ctx context.Context, id uint) error {
 	if err := uc.devices.SaveSnapshot(ctx, d, snap); err != nil {
 		return err
 	}
-	// 光模块收光功率过低(< -24 dBm)自动触发预警
 	if uc.alerts != nil {
+		// 设备恢复在线, 自动关闭此前的离线告警
+		uc.alerts.AutoResolve(ctx, AlertDeviceOffline, d.MgmtIP, "设备恢复在线")
+		// 光模块收光功率过低(< -24 dBm)自动触发预警; 恢复正常后自动关闭
 		for _, it := range snap.Interfaces {
-			if it.OpticalPresent && it.OperStatus == "up" && it.OpticalRxDbm != 0 && it.OpticalRxDbm < -24.0 {
+			if !it.OpticalPresent || it.OperStatus != "up" || it.OpticalRxDbm == 0 {
+				continue
+			}
+			key := fmt.Sprintf("opt:%d:%d", d.ID, it.IfIndex)
+			if it.OpticalRxDbm < -24.0 {
 				uc.alerts.Raise(ctx, &Alert{
 					Kind:      AlertOpticalLowPower,
 					Severity:  SeverityWarning,
 					Title:     fmt.Sprintf("光模块收光衰耗告警: %s %s", d.Name, it.Name),
 					Message:   fmt.Sprintf("当前收光功率 %.2f dBm (低于 -24.0 dBm 阈值), 模块型号 %s", it.OpticalRxDbm, it.OpticalModel),
-					TargetKey: fmt.Sprintf("opt:%d:%d", d.ID, it.IfIndex),
+					TargetKey: key,
 					DeviceID:  d.ID,
+					Site:      d.Site,
 				})
+			} else {
+				uc.alerts.AutoResolve(ctx, AlertOpticalLowPower, key, fmt.Sprintf("光模块收光功率已恢复正常 (%.2f dBm)", it.OpticalRxDbm))
 			}
 		}
 	}

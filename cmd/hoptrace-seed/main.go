@@ -56,7 +56,7 @@ func main() {
 	opts := biz.Options{Concurrency: 10, SuspectMACThreshold: 30, OfflineMissRounds: 2, MoveConfirmRounds: 2}
 	bus := biz.NewEventBus()
 	alertUC := biz.NewAlertUsecase(alertRepo, data.NewAlertNotifier(), bus)
-	topoUC := biz.NewTopologyUsecase(devRepo, topoRepo, epRepo, opts)
+	topoUC := biz.NewTopologyUsecase(devRepo, topoRepo, epRepo, nil, opts)
 	epUC := biz.NewEndpointUsecase(epRepo, devRepo, alertUC, opts)
 	pollUC := biz.NewPollUsecase(devRepo, credRepo, collector, topoUC, epUC, alertUC, bus, opts)
 	credUC := biz.NewCredentialUsecase(credRepo)

@@ -294,14 +294,18 @@ func (uc *RackUsecase) Delete(ctx context.Context, id uint) error {
 	return uc.repo.Delete(ctx, id)
 }
 
-func (uc *RackUsecase) checkUConflict(ctx context.Context, rackID uint, uStart, uHeight int, skipDeviceID, skipEndpointID uint) error {
+func (uc *RackUsecase) checkUConflict(ctx context.Context, rackID uint, uStart, uHeight int, side string, skipDeviceID, skipEndpointID uint) error {
 	uEnd := uStart + uHeight - 1
+	side = normalizeRackSide(side)
 	mountedDevs, err := uc.repo.ListMountedDevices(ctx, rackID)
 	if err != nil {
 		return err
 	}
 	for _, d := range mountedDevs {
 		if skipDeviceID > 0 && d.ID == skipDeviceID {
+			continue
+		}
+		if normalizeRackSide(d.RackSide) != side {
 			continue
 		}
 		dh := d.RackUHeight
@@ -318,6 +322,9 @@ func (uc *RackUsecase) checkUConflict(ctx context.Context, rackID uint, uStart, 
 	}
 	for _, e := range mountedEps {
 		if skipEndpointID > 0 && e.ID == skipEndpointID {
+			continue
+		}
+		if normalizeRackSide(e.RackSide) != side {
 			continue
 		}
 		eh := e.RackUHeight
@@ -349,7 +356,7 @@ func (uc *RackUsecase) MountDevice(ctx context.Context, rackID, deviceID uint, u
 		return nil, ErrRackInvalid
 	}
 	normSide := normalizeRackSide(side)
-	if err := uc.checkUConflict(ctx, rackID, uStart, uHeight, deviceID, 0); err != nil {
+	if err := uc.checkUConflict(ctx, rackID, uStart, uHeight, normSide, deviceID, 0); err != nil {
 		return nil, err
 	}
 	return uc.repo.MountDevice(ctx, rackID, deviceID, uStart, uHeight, normSide, rack.SiteName)
@@ -383,7 +390,7 @@ func (uc *RackUsecase) MountEndpoint(ctx context.Context, rackID, endpointID uin
 		return nil, ErrRackInvalid
 	}
 	normSide := normalizeRackSide(side)
-	if err := uc.checkUConflict(ctx, rackID, uStart, uHeight, 0, endpointID); err != nil {
+	if err := uc.checkUConflict(ctx, rackID, uStart, uHeight, normSide, 0, endpointID); err != nil {
 		return nil, err
 	}
 	return uc.repo.MountEndpoint(ctx, rackID, endpointID, uStart, uHeight, normSide)

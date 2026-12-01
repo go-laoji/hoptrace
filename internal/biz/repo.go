@@ -86,6 +86,15 @@ type TopologyRepo interface {
 	ListLinks(ctx context.Context) ([]*Link, error)
 	// PurgeStaleLinks 删除超过 before 未见的 stale 链路。
 	PurgeStaleLinks(ctx context.Context, before time.Time) error
+	CreateManualLink(ctx context.Context, l *Link) (*Link, error)
+	DeleteManualLink(ctx context.Context, id uint) error
+	GetSiteLayout(ctx context.Context, site string) (map[uint]NodePos, error)
+	SaveSiteLayout(ctx context.Context, site string, positions []NodePos) error
+	ResetSiteLayout(ctx context.Context, site string) error
+	CreateSnapshot(ctx context.Context, s *TopologySnapshot) (*TopologySnapshot, error)
+	GetSnapshot(ctx context.Context, id uint) (*TopologySnapshot, error)
+	ListSnapshots(ctx context.Context, site string, limit int) ([]*TopologySnapshot, error)
+	DeleteSnapshot(ctx context.Context, id uint) error
 }
 
 // EndpointFilter 终端查询过滤条件。

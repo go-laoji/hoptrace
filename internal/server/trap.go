@@ -34,6 +34,7 @@ type TrapServer struct {
 	devices  biz.DeviceRepo
 	creds    biz.CredentialRepo
 	poll     *biz.PollUsecase
+	tel      *biz.Telemetry
 
 	listener *gosnmp.TrapListener
 
@@ -43,7 +44,7 @@ type TrapServer struct {
 	onNotify func(ip, trapOID string) // 仅用于测试观察
 }
 
-func NewTrapServer(c *conf.Collector, devices biz.DeviceRepo, creds biz.CredentialRepo, poll *biz.PollUsecase) *TrapServer {
+func NewTrapServer(c *conf.Collector, devices biz.DeviceRepo, creds biz.CredentialRepo, poll *biz.PollUsecase, tel *biz.Telemetry) *TrapServer {
 	deb := c.GetTrapDebounce().AsDuration()
 	if deb <= 0 {
 		deb = 15 * time.Second
@@ -54,6 +55,7 @@ func NewTrapServer(c *conf.Collector, devices biz.DeviceRepo, creds biz.Credenti
 		devices:  devices,
 		creds:    creds,
 		poll:     poll,
+		tel:      tel,
 		timers:   map[string]*time.Timer{},
 	}
 }
@@ -128,9 +130,27 @@ func (s *TrapServer) handleTrap(pkt *gosnmp.SnmpPacket, addr *net.UDPAddr) {
 	}
 	trapOID := extractTrapOID(pkt)
 	if !shouldTriggerPoll(trapOID) {
+		if s.tel != nil {
+			s.tel.RecordTrap(true)
+		}
 		return
 	}
 	ip := addr.IP.String()
+	// 创建防抖定时器前先校验来源 IP 是否为已纳管设备, 防止伪造 UDP Trap 导致 timers map 内存泄漏
+	if s.devices != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		dev, err := s.devices.FindByIP(ctx, ip)
+		cancel()
+		if err != nil || dev == nil || !dev.Managed {
+			if s.tel != nil {
+				s.tel.RecordTrap(true)
+			}
+			return
+		}
+	}
+	if s.tel != nil {
+		s.tel.RecordTrap(false)
+	}
 	log.Info("SNMP trap received, scheduling incremental poll", "ip", ip, "trap_oid", trapOID)
 	s.schedule(ip, trapOID)
 }
