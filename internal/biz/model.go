@@ -371,7 +371,8 @@ type Endpoint struct {
 	PendingIfIndex  int
 	PendingRounds   int
 
-	DeviceName string
+	DeviceName    string
+	PortSpeedMbps int64 // 接入端口协商速率(Mbps)
 
 	// 机柜上架属性（服务器等机房终端可标记为 Rackable=true 并上架到机柜）
 	Site        string

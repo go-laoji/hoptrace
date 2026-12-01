@@ -29,6 +29,16 @@ import {
 } from '@/services/hoptrace';
 import { downloadCsv, ENDPOINT_TYPE_META, EVENT_META, fmtUnix, STATUS_META, TRUST_META } from '../constants';
 
+const fmtPortSpeed = (raw?: string | number): string => {
+  const mbps = Number(raw || 0);
+  if (!Number.isFinite(mbps) || mbps <= 0) return '-';
+  if (mbps >= 1000) {
+    const g = mbps / 1000;
+    return `${Number.isInteger(g) ? g : Number(g.toFixed(1))}G`;
+  }
+  return `${mbps}M`;
+};
+
 const EndpointsPage: React.FC = () => {
   const access = useAccess();
   const actionRef = useRef<ActionType>(null);
@@ -196,6 +206,20 @@ const EndpointsPage: React.FC = () => {
           ? `${r.apName || r.deviceName || '-'} · SSID:${r.ssid || '-'} (${r.rssi || 0} dBm)`
           : `${r.deviceName || '-'} / ${r.ifName || '-'} (VLAN ${r.vlan})`,
     },
+    {
+      title: '端口速率',
+      dataIndex: 'portSpeedMbps',
+      search: false,
+      width: 95,
+      render: (_, r) => {
+        if (r.accessType === 'wireless') return '-';
+        const mbps = Number(r.portSpeedMbps || 0);
+        if (!mbps) return '-';
+        const color =
+          mbps >= 10000 ? 'purple' : mbps >= 2500 ? 'cyan' : mbps >= 1000 ? 'green' : 'orange';
+        return <Tag color={color}>{fmtPortSpeed(mbps)}</Tag>;
+      },
+    },
     { title: 'OUI 厂商', dataIndex: 'vendor', search: false, ellipsis: true, width: 180, render: (v) => v || '-' },
     { title: '名称 / 责任人', dataIndex: 'name', search: false, width: 140, render: (_, r) => [r.name, r.owner].filter(Boolean).join(' / ') || '-' },
     {
@@ -351,10 +375,12 @@ const EndpointsPage: React.FC = () => {
                       );
                       downloadCsv(
                         `hoptrace-endpoints-${Date.now()}.csv`,
-                        ['MAC', 'IP', '状态', '接入方式', '类型', '信任状态', '名称', '责任人', '接入设备', '端口/AP', 'VLAN', '厂商'],
+                        ['MAC', 'IP', '状态', '接入方式', '类型', '信任状态', '名称', '责任人', '接入设备', '端口/AP', '端口速率', 'VLAN', '厂商'],
                         all.map((e) => [
                           e.mac, e.ip, e.status, e.accessType || 'wired', e.type, e.trust,
-                          e.name, e.owner, e.deviceName, e.apName || e.ifName, e.vlan, e.vendor,
+                          e.name, e.owner, e.deviceName, e.apName || e.ifName,
+                          e.accessType === 'wireless' ? '-' : fmtPortSpeed(e.portSpeedMbps),
+                          e.vlan, e.vendor,
                         ]),
                       );
                     }}

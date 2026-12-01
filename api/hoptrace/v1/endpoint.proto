@@ -66,6 +66,7 @@ message Endpoint {
   int32 rack_u_height = 28;
   string rack_side = 29;
   string site = 30; // 所属机房/办公区名称（可与接入交换机分属不同站点）
+  int64 port_speed_mbps = 31; // 接入端口协商速率(Mbps, 来自接入交换机接口 ifHighSpeed/ifSpeed)
 }
 
 message EndpointLocation {

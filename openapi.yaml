@@ -3515,6 +3515,8 @@ components:
                     type: string
                 site:
                     type: string
+                portSpeedMbps:
+                    type: string
         hoptrace.v1.EndpointDetail:
             type: object
             properties:

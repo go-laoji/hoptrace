@@ -112,10 +112,14 @@ func (r *endpointRepo) List(ctx context.Context, f biz.EndpointFilter, page, siz
 		devIDs = append(devIDs, pos[i].DeviceID)
 	}
 	names := r.deviceNamesByIDs(ctx, devIDs)
+	speeds := r.interfaceSpeedsByDeviceIDs(ctx, devIDs)
 	out := make([]*biz.Endpoint, 0, len(pos))
 	for i := range pos {
 		e := endpointToBiz(&pos[i])
 		e.DeviceName = names[e.DeviceID]
+		if e.DeviceID > 0 && e.IfIndex > 0 {
+			e.PortSpeedMbps = speeds[biz.IfKey{DeviceID: e.DeviceID, IfIndex: e.IfIndex}]
+		}
 		out = append(out, e)
 	}
 	return out, total, nil
@@ -146,10 +150,14 @@ func (r *endpointRepo) ListByDevices(ctx context.Context, deviceIDs []uint, onli
 		return nil, err
 	}
 	names := r.deviceNamesByIDs(ctx, deviceIDs)
+	speeds := r.interfaceSpeedsByDeviceIDs(ctx, deviceIDs)
 	out := make([]*biz.Endpoint, 0, len(pos))
 	for i := range pos {
 		e := endpointToBiz(&pos[i])
 		e.DeviceName = names[e.DeviceID]
+		if e.DeviceID > 0 && e.IfIndex > 0 {
+			e.PortSpeedMbps = speeds[biz.IfKey{DeviceID: e.DeviceID, IfIndex: e.IfIndex}]
+		}
 		out = append(out, e)
 	}
 	return out, nil
@@ -166,7 +174,43 @@ func (r *endpointRepo) Get(ctx context.Context, id uint) (*biz.Endpoint, error) 
 	}
 	e := endpointToBiz(&po)
 	e.DeviceName = r.deviceNamesByIDs(ctx, []uint{e.DeviceID})[e.DeviceID]
+	if e.DeviceID > 0 && e.IfIndex > 0 {
+		e.PortSpeedMbps = r.interfaceSpeedsByDeviceIDs(ctx, []uint{e.DeviceID})[biz.IfKey{DeviceID: e.DeviceID, IfIndex: e.IfIndex}]
+	}
 	return e, nil
+}
+
+func (r *endpointRepo) interfaceSpeedsByDeviceIDs(ctx context.Context, deviceIDs []uint) map[biz.IfKey]int64 {
+	uniq := make([]uint, 0, len(deviceIDs))
+	seen := make(map[uint]bool, len(deviceIDs))
+	for _, id := range deviceIDs {
+		if id > 0 && !seen[id] {
+			seen[id] = true
+			uniq = append(uniq, id)
+		}
+	}
+	out := make(map[biz.IfKey]int64)
+	if len(uniq) == 0 {
+		return out
+	}
+	type row struct {
+		DeviceID  uint
+		IfIndex   int
+		SpeedMbps int64
+	}
+	var rows []row
+	if err := r.data.db.WithContext(ctx).Model(&InterfacePO{}).
+		Select("device_id, if_index, speed_mbps").
+		Where("device_id IN ?", uniq).
+		Scan(&rows).Error; err != nil {
+		return out
+	}
+	for _, x := range rows {
+		if x.SpeedMbps > 0 {
+			out[biz.IfKey{DeviceID: x.DeviceID, IfIndex: x.IfIndex}] = x.SpeedMbps
+		}
+	}
+	return out
 }
 
 func (r *endpointRepo) FindByMAC(ctx context.Context, mac string) (*biz.Endpoint, error) {

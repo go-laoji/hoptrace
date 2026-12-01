@@ -297,6 +297,7 @@ export interface Endpoint {
   rackUHeight?: number;
   rackSide?: string;
   site?: string;
+  portSpeedMbps?: string | number;
 }
 
 export interface EndpointLocation {

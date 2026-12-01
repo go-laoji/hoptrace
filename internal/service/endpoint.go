@@ -163,8 +163,9 @@ func toProtoEndpoint(e *biz.Endpoint) *v1.Endpoint {
 		RackId:      int64(e.RackID),
 		RackUStart:  int32(e.RackUStart),
 		RackUHeight: int32(e.RackUHeight),
-		RackSide:    e.RackSide,
-		Site:        e.Site,
+		RackSide:      e.RackSide,
+		Site:          e.Site,
+		PortSpeedMbps: e.PortSpeedMbps,
 	}
 }
 
