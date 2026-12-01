@@ -107,7 +107,7 @@ func (s *TopologyService) SaveLayout(ctx context.Context, req *v1.SaveLayoutRequ
 	return &emptypb.Empty{}, nil
 }
 
-func (s *TopologyService) ResetLayout(ctx context.Context, _ *emptypb.Empty) (*emptypb.Empty, error) {
+func (s *TopologyService) ResetLayout(ctx context.Context, _ *v1.ResetLayoutRequest) (*emptypb.Empty, error) {
 	if err := s.uc.ResetLayout(ctx); err != nil {
 		return nil, err
 	}

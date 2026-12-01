@@ -562,6 +562,12 @@ func (uc *EndpointUsecase) BatchImport(ctx context.Context, rows []EndpointImpor
 }
 
 func (uc *EndpointUsecase) List(ctx context.Context, f EndpointFilter, page, size int) ([]*Endpoint, int64, error) {
+	if allowed, restricted := AllowedSitesFromContext(ctx); restricted {
+		if f.Site != "" && !SiteAllowed(ctx, f.Site) {
+			return []*Endpoint{}, 0, nil
+		}
+		f.AllowedSites = allowed
+	}
 	return uc.repo.List(ctx, f, page, size)
 }
 

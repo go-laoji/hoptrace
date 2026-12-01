@@ -10,6 +10,7 @@ import (
 var ProviderSet = wire.NewSet(
 	NewOptions,
 	NewEventBus,
+	NewTelemetry,
 	NewCredentialUsecase,
 	NewDeviceUsecase,
 	NewTopologyUsecase,

@@ -31,12 +31,14 @@ type CredentialRepo interface {
 
 // DeviceFilter 设备查询过滤条件。
 type DeviceFilter struct {
-	Keyword string
-	Status  string
-	Family  string
-	Role    string
-	Site    string
-	RackID  uint
+	Keyword      string
+	Status       string
+	Family       string
+	Role         string
+	Site         string
+	RackID       uint
+	AgentID      uint
+	AllowedSites []string
 }
 
 // DeviceRepo 设备与接口仓储。
@@ -76,14 +78,15 @@ type TopologyRepo interface {
 
 // EndpointFilter 终端查询过滤条件。
 type EndpointFilter struct {
-	Keyword    string
-	Status     string
-	Trust      string
-	Type       string
-	DeviceID   uint
-	AccessType string
-	Rackable   string
-	Site       string
+	Keyword      string
+	Status       string
+	Trust        string
+	Type         string
+	DeviceID     uint
+	AccessType   string
+	Rackable     string
+	Site         string
+	AllowedSites []string
 }
 
 // EventFilter 事件查询过滤条件。

@@ -45,6 +45,9 @@ func (r *deviceRepo) List(ctx context.Context, f biz.DeviceFilter, page, size in
 	if f.RackID > 0 {
 		q = q.Where("rack_id = ?", f.RackID)
 	}
+	if len(f.AllowedSites) > 0 {
+		q = q.Where("site IN ?", f.AllowedSites)
+	}
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err

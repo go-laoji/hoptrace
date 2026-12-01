@@ -80,11 +80,31 @@ func cleanCIDRs(cidrs []string) []string {
 }
 
 func (uc *SiteUsecase) List(ctx context.Context, f SiteFilter) ([]*Site, error) {
-	return uc.repo.List(ctx, f)
+	items, err := uc.repo.List(ctx, f)
+	if err != nil {
+		return nil, err
+	}
+	if _, restricted := AllowedSitesFromContext(ctx); !restricted {
+		return items, nil
+	}
+	out := make([]*Site, 0, len(items))
+	for _, s := range items {
+		if SiteAllowed(ctx, s.Name) {
+			out = append(out, s)
+		}
+	}
+	return out, nil
 }
 
 func (uc *SiteUsecase) Get(ctx context.Context, id uint) (*Site, error) {
-	return uc.repo.Get(ctx, id)
+	s, err := uc.repo.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := CheckSiteAccess(ctx, s.Name); err != nil {
+		return nil, err
+	}
+	return s, nil
 }
 
 func (uc *SiteUsecase) Create(ctx context.Context, s *Site) (*Site, error) {

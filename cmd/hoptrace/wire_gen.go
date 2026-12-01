@@ -29,7 +29,8 @@ func wireApp(confServer *conf.Server, confData *conf.Data, collector *conf.Colle
 		return nil, nil, err
 	}
 	userRepo := data.NewUserRepo(dataData)
-	authUsecase, err := biz.NewAuthUsecase(userRepo, security)
+	auditRepo := data.NewAuditRepo(dataData)
+	authUsecase, err := biz.NewAuthUsecase(userRepo, auditRepo, security)
 	if err != nil {
 		cleanup()
 		return nil, nil, err
@@ -81,8 +82,10 @@ func wireApp(confServer *conf.Server, confData *conf.Data, collector *conf.Colle
 	officeUsecase := biz.NewOfficeUsecase(officeRepo, siteRepo, endpointRepo, deviceRepo)
 	officeService := service.NewOfficeService(officeUsecase)
 	grpcServer := server.NewGRPCServer(confServer, authUsecase, deviceService, credentialService, discoveryService, topologyService, endpointService, dashboardService, authService, controlService, alertService, ipamService, backupService, siteService, rackService, officeService)
-	httpServer := server.NewHTTPServer(confServer, authUsecase, eventBus, deviceService, credentialService, discoveryService, topologyService, endpointService, dashboardService, authService, controlService, alertService, ipamService, backupService, siteService, rackService, officeService)
-	poller := server.NewPoller(collector, pollUsecase, jobRepo, deviceRepo, backupUsecase)
+	systemRepo := data.NewSystemRepo(dataData)
+	telemetry := biz.NewTelemetry(collector, systemRepo)
+	httpServer := server.NewHTTPServer(confServer, authUsecase, eventBus, telemetry, deviceService, credentialService, discoveryService, topologyService, endpointService, dashboardService, authService, controlService, alertService, ipamService, backupService, siteService, rackService, officeService)
+	poller := server.NewPoller(collector, pollUsecase, jobRepo, deviceRepo, backupUsecase, telemetry)
 	trapServer := server.NewTrapServer(collector, deviceRepo, credentialRepo, pollUsecase)
 	syslogServer := server.NewSyslogServer(collector, deviceRepo, alertUsecase)
 	app := newApp(logger, grpcServer, httpServer, poller, trapServer, syslogServer)

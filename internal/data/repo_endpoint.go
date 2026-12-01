@@ -73,6 +73,9 @@ func (r *endpointRepo) List(ctx context.Context, f biz.EndpointFilter, page, siz
 			q = q.Where("site = ?", f.Site)
 		}
 	}
+	if len(f.AllowedSites) > 0 {
+		q = q.Where("site IN ?", f.AllowedSites)
+	}
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err

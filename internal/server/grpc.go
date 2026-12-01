@@ -33,6 +33,7 @@ func NewGRPCServer(
 		grpc.Middleware(
 			recovery.Recovery(),
 			AuthMiddleware(authUC),
+			AuditMiddleware(authUC),
 		),
 	}
 	if c.GetGrpc().GetNetwork() != "" {

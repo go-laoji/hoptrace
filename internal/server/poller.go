@@ -16,18 +16,20 @@ type Poller struct {
 	jobs           biz.JobRepo
 	devices        biz.DeviceRepo
 	backups        *biz.BackupUsecase
+	tel            *biz.Telemetry
 	backupInterval time.Duration
 	lastBackupAt   time.Time
 	stop           chan struct{}
 	done           chan struct{}
 }
 
-func NewPoller(c *conf.Collector, poll *biz.PollUsecase, jobs biz.JobRepo, devices biz.DeviceRepo, backups *biz.BackupUsecase) *Poller {
+func NewPoller(c *conf.Collector, poll *biz.PollUsecase, jobs biz.JobRepo, devices biz.DeviceRepo, backups *biz.BackupUsecase, tel *biz.Telemetry) *Poller {
 	return &Poller{
 		poll:           poll,
 		jobs:           jobs,
 		devices:        devices,
 		backups:        backups,
+		tel:            tel,
 		backupInterval: c.GetBackupInterval().AsDuration(),
 		stop:           make(chan struct{}),
 		done:           make(chan struct{}),
@@ -65,9 +67,13 @@ func (p *Poller) Start(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
+			started := time.Now()
 			runCtx, cancel := context.WithTimeout(context.Background(), opts.PollInterval)
 			n, err := p.poll.RunDue(runCtx)
 			cancel()
+			if p.tel != nil {
+				p.tel.RecordPoll(n, time.Since(started), err)
+			}
 			if err != nil {
 				log.Warn("poller run failed", "err", err)
 			} else if n > 0 {

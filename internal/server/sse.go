@@ -11,17 +11,28 @@ import (
 )
 
 // sseHandler 提供 GET /api/v1/events/stream 实时事件流(Server-Sent Events)。
-// 浏览器原生 EventSource 不支持自定义 Authorization 头, 开启鉴权时允许通过 ?token=<jwt> 认证。
+// 优先通过一次性短效 ?ticket=<ticket> 认证, 避免长效 JWT 出现在反向代理 URL 日志中; 同时兼容 Bearer 与 ?token= 回退。
 func sseHandler(bus *biz.EventBus, auth *biz.AuthUsecase) nethttp.Handler {
 	return nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
 		if auth != nil && auth.Enabled() {
-			tok := r.URL.Query().Get("token")
-			if tok == "" {
-				if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
-					tok = strings.TrimPrefix(h, "Bearer ")
+			authenticated := false
+			if ticket := strings.TrimSpace(r.URL.Query().Get("ticket")); ticket != "" {
+				if _, err := auth.ConsumeSSETicket(ticket); err == nil {
+					authenticated = true
 				}
 			}
-			if _, err := auth.ParseToken(tok); err != nil {
+			if !authenticated {
+				tok := strings.TrimSpace(r.URL.Query().Get("token"))
+				if tok == "" {
+					if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+						tok = strings.TrimPrefix(h, "Bearer ")
+					}
+				}
+				if _, err := auth.ValidateToken(r.Context(), tok); err == nil {
+					authenticated = true
+				}
+			}
+			if !authenticated {
 				nethttp.Error(w, "unauthorized", nethttp.StatusUnauthorized)
 				return
 			}

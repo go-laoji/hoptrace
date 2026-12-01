@@ -18,6 +18,7 @@ import (
 // ProviderSet is data providers.
 var ProviderSet = wire.NewSet(
 	NewData,
+	NewSystemRepo,
 	NewCredentialRepo,
 	NewDeviceRepo,
 	NewTopologyRepo,
@@ -25,6 +26,7 @@ var ProviderSet = wire.NewSet(
 	NewJobRepo,
 	NewStatsRepo,
 	NewUserRepo,
+	NewAuditRepo,
 	NewControlRepo,
 	NewAlertRepo,
 	NewAlertNotifier,
@@ -100,6 +102,7 @@ func NewData(c *conf.Data, sec *conf.Security) (*Data, func(), error) {
 			&EndpointEventPO{},
 			&DiscoveryJobPO{},
 			&UserPO{},
+			&AuditLogPO{},
 			&WriteCredentialPO{},
 			&ControlActionPO{},
 			&AlertPO{},

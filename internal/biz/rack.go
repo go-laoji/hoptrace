@@ -119,11 +119,31 @@ func normalizeRackSide(s string) string {
 }
 
 func (uc *RackUsecase) List(ctx context.Context, f RackFilter) ([]*Rack, error) {
-	return uc.repo.List(ctx, f)
+	items, err := uc.repo.List(ctx, f)
+	if err != nil {
+		return nil, err
+	}
+	if _, restricted := AllowedSitesFromContext(ctx); !restricted {
+		return items, nil
+	}
+	out := make([]*Rack, 0, len(items))
+	for _, r := range items {
+		if SiteAllowed(ctx, r.SiteName) {
+			out = append(out, r)
+		}
+	}
+	return out, nil
 }
 
 func (uc *RackUsecase) Get(ctx context.Context, id uint) (*Rack, error) {
-	return uc.repo.Get(ctx, id)
+	r, err := uc.repo.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := CheckSiteAccess(ctx, r.SiteName); err != nil {
+		return nil, err
+	}
+	return r, nil
 }
 
 func (uc *RackUsecase) Create(ctx context.Context, r *Rack) (*Rack, error) {

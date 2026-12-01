@@ -21,6 +21,7 @@ func NewHTTPServer(
 	c *conf.Server,
 	authUC *biz.AuthUsecase,
 	bus *biz.EventBus,
+	tel *biz.Telemetry,
 	dev *service.DeviceService,
 	cred *service.CredentialService,
 	disc *service.DiscoveryService,
@@ -36,15 +37,21 @@ func NewHTTPServer(
 	rack *service.RackService,
 	office *service.OfficeService,
 ) *http.Server {
+	corsOrigins := c.GetCorsOrigins()
+	if len(corsOrigins) == 0 {
+		corsOrigins = []string{"*"}
+	}
 	opts := []http.ServerOption{
 		http.Middleware(
 			recovery.Recovery(),
+			MetricsMiddleware(tel),
 			AuthMiddleware(authUC),
+			AuditMiddleware(authUC),
 		),
 		http.Filter(handlers.CORS(
-			handlers.AllowedOrigins([]string{"*"}),
+			handlers.AllowedOrigins(corsOrigins),
 			handlers.AllowedMethods([]string{"GET", "POST", "PUT", "DELETE", "OPTIONS"}),
-			handlers.AllowedHeaders([]string{"Content-Type", "Authorization"}),
+			handlers.AllowedHeaders([]string{"Content-Type", "Authorization", "X-Agent-Token"}),
 		)),
 	}
 	if c.GetHttp().GetNetwork() != "" {
@@ -72,6 +79,11 @@ func NewHTTPServer(
 	v1.RegisterRackServiceHTTPServer(srv, rack)
 	v1.RegisterOfficeServiceHTTPServer(srv, office)
 
+	// 生产健康探针与 Prometheus 自监控端点(必须在 SPA 静态兜底之前注册)
+	srv.Handle("/healthz", healthzHandler())
+	srv.Handle("/readyz", readyzHandler(tel))
+	srv.Handle("/metrics", metricsHandler(tel))
+
 	// SSE 实时推送(拓扑/Trap 增量变更)
 	srv.Handle("/api/v1/events/stream", sseHandler(bus, authUC))
 
@@ -88,11 +100,12 @@ func spaHandler(dir string) nethttp.Handler {
 	fs := nethttp.FileServer(nethttp.Dir(dir))
 	index := filepath.Join(dir, "index.html")
 	return nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/") {
+		p := r.URL.Path
+		if strings.HasPrefix(p, "/api/") || p == "/healthz" || p == "/readyz" || p == "/metrics" {
 			nethttp.NotFound(w, r)
 			return
 		}
-		target := filepath.Join(dir, filepath.Clean(r.URL.Path))
+		target := filepath.Join(dir, filepath.Clean(p))
 		if info, err := os.Stat(target); err == nil && !info.IsDir() {
 			fs.ServeHTTP(w, r)
 			return

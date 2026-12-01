@@ -104,7 +104,20 @@ func defaultZoneColor(kind string) string {
 }
 
 func (uc *OfficeUsecase) ListZones(ctx context.Context, siteID uint) ([]*OfficeZone, error) {
-	return uc.repo.ListZones(ctx, siteID)
+	items, err := uc.repo.ListZones(ctx, siteID)
+	if err != nil {
+		return nil, err
+	}
+	if _, restricted := AllowedSitesFromContext(ctx); !restricted {
+		return items, nil
+	}
+	out := make([]*OfficeZone, 0, len(items))
+	for _, z := range items {
+		if SiteAllowed(ctx, z.SiteName) {
+			out = append(out, z)
+		}
+	}
+	return out, nil
 }
 
 func (uc *OfficeUsecase) CreateZone(ctx context.Context, z *OfficeZone) (*OfficeZone, error) {

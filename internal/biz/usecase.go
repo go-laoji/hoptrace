@@ -119,11 +119,24 @@ func NewDeviceUsecase(repo DeviceRepo, creds CredentialRepo, poll *PollUsecase) 
 }
 
 func (uc *DeviceUsecase) List(ctx context.Context, f DeviceFilter, page, size int) ([]*Device, int64, error) {
+	if allowed, restricted := AllowedSitesFromContext(ctx); restricted {
+		if f.Site != "" && !SiteAllowed(ctx, f.Site) {
+			return []*Device{}, 0, nil
+		}
+		f.AllowedSites = allowed
+	}
 	return uc.repo.List(ctx, f, page, size)
 }
 
 func (uc *DeviceUsecase) Get(ctx context.Context, id uint) (*Device, error) {
-	return uc.repo.Get(ctx, id)
+	d, err := uc.repo.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := CheckSiteAccess(ctx, d.Site); err != nil {
+		return nil, err
+	}
+	return d, nil
 }
 
 // Create 手工添加设备并立即采集一次。
