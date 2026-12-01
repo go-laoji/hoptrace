@@ -424,9 +424,9 @@ const DevicesPage: React.FC = () => {
           if (!editing) return false;
           await updateDevice(editing.id, {
             ...vals,
-            writeCredentialId: vals.writeCredentialId || '0',
+            writeCredentialId: Number(vals.writeCredentialId || 0),
             writeCredentialSpecified: true,
-            agentId: vals.agentId || '0',
+            agentId: Number(vals.agentId || 0),
             agentSpecified: true,
           });
           message.success('已更新');

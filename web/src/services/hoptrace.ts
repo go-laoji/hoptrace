@@ -337,27 +337,45 @@ export const createDevice = (data: {
   name?: string;
   mgmtIp: string;
   snmpPort?: number;
-  credentialId: string;
+  credentialId: string | number;
   site?: string;
   location?: string;
-  writeCredentialId?: string;
-  agentId?: string;
-}) => request<Device>('/api/v1/devices', { method: 'POST', data });
+  writeCredentialId?: string | number;
+  agentId?: string | number;
+}) =>
+  request<Device>('/api/v1/devices', {
+    method: 'POST',
+    data: {
+      ...data,
+      credentialId: Number(data.credentialId || 0),
+      writeCredentialId: Number(data.writeCredentialId || 0),
+      agentId: Number(data.agentId || 0),
+    },
+  });
 
 export const updateDevice = (
   id: string,
   data: {
     name?: string;
-    credentialId?: string;
+    credentialId?: string | number;
     role?: string;
     site?: string;
     location?: string;
-    writeCredentialId?: string;
+    writeCredentialId?: string | number;
     writeCredentialSpecified?: boolean;
-    agentId?: string;
+    agentId?: string | number;
     agentSpecified?: boolean;
   },
-) => request<Device>(`/api/v1/devices/${id}`, { method: 'PUT', data });
+) =>
+  request<Device>(`/api/v1/devices/${id}`, {
+    method: 'PUT',
+    data: {
+      ...data,
+      credentialId: data.credentialId !== undefined ? Number(data.credentialId || 0) : undefined,
+      writeCredentialId: data.writeCredentialId !== undefined ? Number(data.writeCredentialId || 0) : undefined,
+      agentId: data.agentId !== undefined ? Number(data.agentId || 0) : undefined,
+    },
+  });
 
 export const deleteDevice = (id: string) =>
   request(`/api/v1/devices/${id}`, { method: 'DELETE' });
