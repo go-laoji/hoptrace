@@ -26,6 +26,7 @@ func (s *DeviceService) ListDevices(ctx context.Context, req *v1.ListDevicesRequ
 		Role:    req.GetRole(),
 		Site:    req.GetSite(),
 		RackID:  uint(req.GetRackId()),
+		AgentID: uint(req.GetAgentId()),
 	}, int(req.GetPage()), int(req.GetPageSize()))
 	if err != nil {
 		return nil, err
@@ -47,12 +48,14 @@ func (s *DeviceService) GetDevice(ctx context.Context, req *v1.GetDeviceRequest)
 
 func (s *DeviceService) CreateDevice(ctx context.Context, req *v1.CreateDeviceRequest) (*v1.Device, error) {
 	d, err := s.uc.Create(ctx, &biz.Device{
-		Name:         req.GetName(),
-		MgmtIP:       req.GetMgmtIp(),
-		SNMPPort:     int(req.GetSnmpPort()),
-		CredentialID: uint(req.GetCredentialId()),
-		Site:         req.GetSite(),
-		Location:     req.GetLocation(),
+		Name:              req.GetName(),
+		MgmtIP:            req.GetMgmtIp(),
+		SNMPPort:          int(req.GetSnmpPort()),
+		CredentialID:      uint(req.GetCredentialId()),
+		Site:              req.GetSite(),
+		Location:          req.GetLocation(),
+		WriteCredentialID: uint(req.GetWriteCredentialId()),
+		AgentID:           uint(req.GetAgentId()),
 	})
 	if err != nil {
 		return nil, err
@@ -62,7 +65,12 @@ func (s *DeviceService) CreateDevice(ctx context.Context, req *v1.CreateDeviceRe
 
 func (s *DeviceService) UpdateDevice(ctx context.Context, req *v1.UpdateDeviceRequest) (*v1.Device, error) {
 	d, err := s.uc.Update(ctx, uint(req.GetId()), req.GetName(), uint(req.GetCredentialId()),
-		req.GetRole(), req.GetSite(), req.GetLocation())
+		req.GetRole(), req.GetSite(), req.GetLocation(), biz.DeviceUpdatePatch{
+			WriteCredentialID:        uint(req.GetWriteCredentialId()),
+			WriteCredentialSpecified: req.GetWriteCredentialSpecified(),
+			AgentID:                  uint(req.GetAgentId()),
+			AgentSpecified:           req.GetAgentSpecified(),
+		})
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +125,84 @@ func toProtoInterface(it *biz.Interface) *v1.Interface {
 		UtilizationPct: it.UtilizationPct,
 		InErrors:       it.InErrors,
 		OutErrors:      it.OutErrors,
+		StpState:       it.STPState,
+		PoeStatus:      it.PoeStatus,
+		PoePowerW:      it.PoePowerW,
+		OpticalPresent: it.OpticalPresent,
+		OpticalRxDbm:   it.OpticalRxDbm,
+		OpticalTxDbm:   it.OpticalTxDbm,
+		OpticalTempC:   it.OpticalTempC,
+		OpticalBiasMa:  it.OpticalBiasMa,
+		OpticalSerial:  it.OpticalSerial,
+		OpticalModel:   it.OpticalModel,
+		Pvid:           int32(it.PVID),
+		PortMode:       it.PortMode,
 	}
+}
+
+func (s *DeviceService) ListDeviceMetrics(ctx context.Context, req *v1.ListDeviceMetricsRequest) (*v1.ListDeviceMetricsReply, error) {
+	pts, err := s.uc.DeviceMetrics(ctx, uint(req.GetDeviceId()), int(req.GetLimit()))
+	if err != nil {
+		return nil, err
+	}
+	reply := &v1.ListDeviceMetricsReply{Items: make([]*v1.DeviceMetricPoint, 0, len(pts))}
+	for _, p := range pts {
+		reply.Items = append(reply.Items, &v1.DeviceMetricPoint{
+			At: p.At.Unix(), CpuUsage: int32(p.CPUUsage), MemUsage: int32(p.MemUsage),
+			Temperature: int32(p.Temperature), PingRttMs: p.PingRttMs, PingLossPct: p.PingLossPct,
+			PoeUsedW: int32(p.PoeUsedW),
+		})
+	}
+	return reply, nil
+}
+
+func (s *DeviceService) ListDeviceRoutes(ctx context.Context, req *v1.ListDeviceRoutesRequest) (*v1.ListDeviceRoutesReply, error) {
+	dev, routes, vrrps, err := s.uc.DeviceRoutes(ctx, uint(req.GetDeviceId()))
+	if err != nil {
+		return nil, err
+	}
+	reply := &v1.ListDeviceRoutesReply{
+		HaRole:     dev.HARole,
+		HaGroup:    dev.HAGroup,
+		Routes:     make([]*v1.RouteEntry, 0, len(routes)),
+		VrrpGroups: make([]*v1.VrrpGroup, 0, len(vrrps)),
+	}
+	for _, r := range routes {
+		reply.Routes = append(reply.Routes, &v1.RouteEntry{
+			DestCidr: r.DestCIDR, NextHop: r.NextHop, IfIndex: int32(r.IfIndex),
+			IfName: r.IfName, Protocol: r.Protocol, Metric: int32(r.Metric), Vrf: r.VRF,
+		})
+	}
+	for _, v := range vrrps {
+		reply.VrrpGroups = append(reply.VrrpGroups, &v1.VrrpGroup{
+			Vrid: int32(v.VRID), IfIndex: int32(v.IfIndex), IfName: v.IfName,
+			State: v.State, VirtualIp: v.VirtualIP, Priority: int32(v.Priority),
+		})
+	}
+	return reply, nil
+}
+
+func (s *DeviceService) ListWirelessAPs(ctx context.Context, req *v1.ListWirelessAPsRequest) (*v1.ListWirelessAPsReply, error) {
+	items, err := s.uc.WirelessAPs(ctx, biz.WirelessAPFilter{
+		ACDeviceID: uint(req.GetAcDeviceId()),
+		Site:       req.GetSite(),
+		Status:     req.GetStatus(),
+		Keyword:    req.GetKeyword(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	reply := &v1.ListWirelessAPsReply{Items: make([]*v1.WirelessAP, 0, len(items))}
+	for _, x := range items {
+		reply.Items = append(reply.Items, &v1.WirelessAP{
+			Id: int64(x.ID), AcDeviceId: int64(x.ACDeviceID), AcName: x.ACName,
+			Name: x.Name, Mac: x.MAC, Ip: x.IP, Model: x.Model, Serial: x.Serial,
+			Status: x.Status, ClientCount: int32(x.ClientCount), Channel_2G: int32(x.Channel2G),
+			Channel_5G: int32(x.Channel5G), UtilPct: int32(x.UtilPct), GroupName: x.GroupName,
+			Site: x.Site, UptimeSeconds: x.UptimeSecs, LastSeen: x.LastSeen.Unix(),
+		})
+	}
+	return reply, nil
 }
 
 func (s *DeviceService) ListInterfaceMetrics(ctx context.Context, req *v1.ListInterfaceMetricsRequest) (*v1.ListInterfaceMetricsReply, error) {
@@ -211,7 +296,16 @@ func toProtoDevice(d *biz.Device) *v1.Device {
 		RackId:         int64(d.RackID),
 		RackUStart:     int32(d.RackUStart),
 		RackUHeight:    int32(d.RackUHeight),
-		RackSide:       d.RackSide,
-		Boards:         protoBoards,
+		RackSide:          d.RackSide,
+		Boards:            protoBoards,
+		WriteCredentialId: int64(d.WriteCredentialID),
+		AgentId:           int64(d.AgentID),
+		AgentName:         d.AgentName,
+		PoeBudgetW:        int32(d.PoeBudgetW),
+		PoeUsedW:          int32(d.PoeUsedW),
+		HaRole:            d.HARole,
+		HaGroup:           d.HAGroup,
+		PingRttMs:         d.PingRttMs,
+		PingLossPct:       d.PingLossPct,
 	}
 }

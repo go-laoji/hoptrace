@@ -53,13 +53,25 @@ type DeviceRepo interface {
 	ListInterfaces(ctx context.Context, deviceID uint) ([]*Interface, error)
 	ListAllInterfaces(ctx context.Context) ([]*Interface, error)
 	ListInterfaceMetrics(ctx context.Context, deviceID uint, ifIndex, limit int) ([]InterfaceMetricPoint, error)
+	ListDeviceMetrics(ctx context.Context, deviceID uint, limit int) ([]DeviceMetricPoint, error)
+	ListDeviceRoutes(ctx context.Context, deviceID uint) ([]RouteEntry, []VrrpGroup, error)
+	ListWirelessAPs(ctx context.Context, f WirelessAPFilter) ([]*WirelessAP, error)
 	SaveLayout(ctx context.Context, positions []NodePos) error
 	ResetLayout(ctx context.Context) error
-	// SaveSnapshot 在一个事务中更新设备字段并替换接口/邻居/FDB/ARP/无线快照, 并计算速率采样。
+	// SaveSnapshot 在一个事务中更新设备字段并替换/Upsert 接口/邻居/FDB/ARP/无线快照, 并计算速率采样。
 	SaveSnapshot(ctx context.Context, d *Device, s *Snapshot) error
 	// RecordFailure 记录采集失败;连续失败达到 offlineAfter 次后标记设备离线。
 	RecordFailure(ctx context.Context, id uint, msg string, offlineAfter int) error
 	ListNeighbors(ctx context.Context, deviceID uint) ([]*Neighbor, error)
+	ListAllNeighbors(ctx context.Context) ([]*Neighbor, error)
+}
+
+type WirelessAPFilter struct {
+	ACDeviceID   uint
+	Site         string
+	Status       string
+	Keyword      string
+	AllowedSites []string
 }
 
 // TopologyRepo 拓扑相关仓储。

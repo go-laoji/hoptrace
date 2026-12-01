@@ -26,10 +26,19 @@ type RuntimeStats struct {
 	DevicesAvgPingMs float64 `json:"devices_avg_ping_ms"`
 }
 
-// SystemRepo 数据库健康探测与轻量级汇总指标接口。
+// PruneOptions 历史表生命周期清理参数。
+type PruneOptions struct {
+	RetentionDays       int
+	MetricRetentionDays int
+	MaxBackupsPerDevice int
+}
+
+// SystemRepo 数据库健康探测、轻量级汇总指标与历史数据清理接口。
 type SystemRepo interface {
 	Ping(ctx context.Context) error
 	RuntimeStats(ctx context.Context) (RuntimeStats, error)
+	PruneHistory(ctx context.Context, opts PruneOptions) (int64, error)
+	LatestScheduledBackupAt(ctx context.Context) (time.Time, error)
 }
 
 // Telemetry 平台自监控指标收集器(线程安全无锁原子计数)。

@@ -19,14 +19,31 @@ func NewEndpointRepo(d *Data) biz.EndpointRepo {
 	return &endpointRepo{data: d}
 }
 
-func (r *endpointRepo) deviceNameMap(ctx context.Context) map[uint]string {
+func (r *endpointRepo) deviceNamesByIDs(ctx context.Context, ids []uint) map[uint]string {
+	m := make(map[uint]string, len(ids))
+	if len(ids) == 0 {
+		return m
+	}
+	seen := make(map[uint]struct{}, len(ids))
+	uniq := make([]uint, 0, len(ids))
+	for _, id := range ids {
+		if id == 0 {
+			continue
+		}
+		if _, ok := seen[id]; !ok {
+			seen[id] = struct{}{}
+			uniq = append(uniq, id)
+		}
+	}
+	if len(uniq) == 0 {
+		return m
+	}
 	var rows []struct {
 		ID     uint
 		Name   string
 		MgmtIP string
 	}
-	_ = r.data.db.WithContext(ctx).Model(&DevicePO{}).Select("id, name, mgmt_ip").Scan(&rows).Error
-	m := make(map[uint]string, len(rows))
+	_ = r.data.db.WithContext(ctx).Model(&DevicePO{}).Select("id, name, mgmt_ip").Where("id IN ?", uniq).Scan(&rows).Error
 	for _, x := range rows {
 		if x.Name != "" {
 			m[x.ID] = x.Name
@@ -90,7 +107,11 @@ func (r *endpointRepo) List(ctx context.Context, f biz.EndpointFilter, page, siz
 	if err := q.Order("status desc, last_seen desc").Offset((page - 1) * size).Limit(size).Find(&pos).Error; err != nil {
 		return nil, 0, err
 	}
-	names := r.deviceNameMap(ctx)
+	devIDs := make([]uint, 0, len(pos))
+	for i := range pos {
+		devIDs = append(devIDs, pos[i].DeviceID)
+	}
+	names := r.deviceNamesByIDs(ctx, devIDs)
 	out := make([]*biz.Endpoint, 0, len(pos))
 	for i := range pos {
 		e := endpointToBiz(&pos[i])
@@ -124,7 +145,7 @@ func (r *endpointRepo) ListByDevices(ctx context.Context, deviceIDs []uint, onli
 	if err := q.Order("if_index asc, id asc").Find(&pos).Error; err != nil {
 		return nil, err
 	}
-	names := r.deviceNameMap(ctx)
+	names := r.deviceNamesByIDs(ctx, deviceIDs)
 	out := make([]*biz.Endpoint, 0, len(pos))
 	for i := range pos {
 		e := endpointToBiz(&pos[i])
@@ -144,7 +165,7 @@ func (r *endpointRepo) Get(ctx context.Context, id uint) (*biz.Endpoint, error) 
 		return nil, err
 	}
 	e := endpointToBiz(&po)
-	e.DeviceName = r.deviceNameMap(ctx)[e.DeviceID]
+	e.DeviceName = r.deviceNamesByIDs(ctx, []uint{e.DeviceID})[e.DeviceID]
 	return e, nil
 }
 
@@ -158,7 +179,7 @@ func (r *endpointRepo) FindByMAC(ctx context.Context, mac string) (*biz.Endpoint
 		return nil, err
 	}
 	e := endpointToBiz(&po)
-	e.DeviceName = r.deviceNameMap(ctx)[e.DeviceID]
+	e.DeviceName = r.deviceNamesByIDs(ctx, []uint{e.DeviceID})[e.DeviceID]
 	return e, nil
 }
 
@@ -236,7 +257,15 @@ func (r *endpointRepo) ListArp(ctx context.Context) ([]biz.ArpEntry, error) {
 
 func (r *endpointRepo) ApplyChanges(ctx context.Context, changes []*biz.EndpointChange, now time.Time) error {
 	return r.data.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		heartbeatIDs := make([]uint, 0, len(changes))
+		var eventBatch []*EndpointEventPO
+		var locBatch []*EndpointLocationPO
+
 		for _, ch := range changes {
+			if !ch.IsNew && ch.HeartbeatOnly && ch.Endpoint.ID > 0 {
+				heartbeatIDs = append(heartbeatIDs, ch.Endpoint.ID)
+				continue
+			}
 			po := endpointToPO(ch.Endpoint)
 			if ch.IsNew {
 				if err := tx.Create(po).Error; err != nil {
@@ -249,27 +278,45 @@ func (r *endpointRepo) ApplyChanges(ctx context.Context, changes []*biz.Endpoint
 				}
 			}
 			if ch.LocationChanged {
-				if err := tx.Model(&EndpointLocationPO{}).
-					Where("endpoint_id = ? AND until IS NULL", po.ID).
-					Update("until", now).Error; err != nil {
-					return err
+				if !ch.IsNew {
+					if err := tx.Model(&EndpointLocationPO{}).
+						Where("endpoint_id = ? AND until IS NULL", po.ID).
+						Update("until", now).Error; err != nil {
+						return err
+					}
 				}
-				loc := &EndpointLocationPO{
+				locBatch = append(locBatch, &EndpointLocationPO{
 					EndpointID: po.ID, DeviceID: po.DeviceID, IfIndex: po.IfIndex,
 					IfName: po.IfName, VLAN: po.VLAN, Since: now,
-				}
-				if err := tx.Create(loc).Error; err != nil {
-					return err
-				}
+				})
 			}
 			for _, ev := range ch.Events {
-				row := &EndpointEventPO{
+				eventBatch = append(eventBatch, &EndpointEventPO{
 					EndpointID: po.ID, MAC: ev.MAC, IP: ev.IP, Name: ev.Name,
 					Type: ev.Type, Detail: ev.Detail, At: ev.At,
-				}
-				if err := tx.Create(row).Error; err != nil {
-					return err
-				}
+				})
+			}
+		}
+
+		for start := 0; start < len(heartbeatIDs); start += 500 {
+			end := start + 500
+			if end > len(heartbeatIDs) {
+				end = len(heartbeatIDs)
+			}
+			if err := tx.Model(&EndpointPO{}).
+				Where("id IN ?", heartbeatIDs[start:end]).
+				Updates(map[string]any{"last_seen": now, "miss_count": 0}).Error; err != nil {
+				return err
+			}
+		}
+		if len(locBatch) > 0 {
+			if err := tx.CreateInBatches(locBatch, 200).Error; err != nil {
+				return err
+			}
+		}
+		if len(eventBatch) > 0 {
+			if err := tx.CreateInBatches(eventBatch, 200).Error; err != nil {
+				return err
 			}
 		}
 		return nil
@@ -281,7 +328,11 @@ func (r *endpointRepo) Locations(ctx context.Context, endpointID uint) ([]*biz.E
 	if err := r.data.db.WithContext(ctx).Where("endpoint_id = ?", endpointID).Order("since desc").Limit(50).Find(&pos).Error; err != nil {
 		return nil, err
 	}
-	names := r.deviceNameMap(ctx)
+	devIDs := make([]uint, 0, len(pos))
+	for _, p := range pos {
+		devIDs = append(devIDs, p.DeviceID)
+	}
+	names := r.deviceNamesByIDs(ctx, devIDs)
 	out := make([]*biz.EndpointLocation, 0, len(pos))
 	for _, p := range pos {
 		out = append(out, &biz.EndpointLocation{

@@ -137,10 +137,18 @@ type DevicePO struct {
 	RackID       uint      `gorm:"index"`
 	RackUStart   int
 	RackUHeight  int
-	RackSide     string    `gorm:"size:16"`
-	Boards       BoardList `gorm:"type:text"`
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	RackSide          string    `gorm:"size:16"`
+	Boards            BoardList `gorm:"type:text"`
+	WriteCredentialID uint      `gorm:"index"`
+	AgentID           uint      `gorm:"index"`
+	PoeBudgetW        int
+	PoeUsedW          int
+	HARole            string `gorm:"size:20"`
+	HAGroup           string `gorm:"size:64"`
+	PingRttMs         float64
+	PingLossPct       float64
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 }
 
 func (DevicePO) TableName() string { return "devices" }
@@ -168,6 +176,18 @@ type InterfacePO struct {
 	UtilizationPct float64
 	InErrors       int64
 	OutErrors      int64
+	STPState       string `gorm:"size:20"`
+	PoeStatus      string `gorm:"size:20"`
+	PoePowerW      float64
+	OpticalPresent bool
+	OpticalRxDbm   float64
+	OpticalTxDbm   float64
+	OpticalTempC   float64
+	OpticalBiasMa  float64
+	OpticalSerial  string `gorm:"size:64"`
+	OpticalModel   string `gorm:"size:64"`
+	PVID           int    `gorm:"column:pvid"`
+	PortMode       string `gorm:"size:20"`
 	SampledAt      *time.Time
 }
 
@@ -175,9 +195,9 @@ func (InterfacePO) TableName() string { return "interfaces" }
 
 type InterfaceMetricPO struct {
 	ID             uint      `gorm:"primaryKey"`
-	DeviceID       uint      `gorm:"index:idx_ifm_dev_idx"`
-	IfIndex        int       `gorm:"index:idx_ifm_dev_idx"`
-	At             time.Time `gorm:"index"`
+	DeviceID       uint      `gorm:"index:idx_ifm_dev_idx_at,priority:1"`
+	IfIndex        int       `gorm:"index:idx_ifm_dev_idx_at,priority:2"`
+	At             time.Time `gorm:"index;index:idx_ifm_dev_idx_at,priority:3"`
 	InBps          int64
 	OutBps         int64
 	UtilizationPct float64
@@ -186,6 +206,69 @@ type InterfaceMetricPO struct {
 }
 
 func (InterfaceMetricPO) TableName() string { return "interface_metrics" }
+
+type DeviceMetricPO struct {
+	ID          uint      `gorm:"primaryKey"`
+	DeviceID    uint      `gorm:"index:idx_devm_dev_at,priority:1"`
+	At          time.Time `gorm:"index;index:idx_devm_dev_at,priority:2"`
+	CPUUsage    int
+	MemUsage    int
+	Temperature int
+	PingRttMs   float64
+	PingLossPct float64
+	PoeUsedW    int
+}
+
+func (DeviceMetricPO) TableName() string { return "device_metrics" }
+
+type RouteEntryPO struct {
+	ID       uint   `gorm:"primaryKey"`
+	DeviceID uint   `gorm:"index"`
+	DestCIDR string `gorm:"size:64"`
+	NextHop  string `gorm:"size:64"`
+	IfIndex  int
+	IfName   string `gorm:"size:100"`
+	Protocol string `gorm:"size:20"`
+	Metric   int
+	VRF      string `gorm:"size:64"`
+}
+
+func (RouteEntryPO) TableName() string { return "route_entries" }
+
+type VrrpGroupPO struct {
+	ID        uint   `gorm:"primaryKey"`
+	DeviceID  uint   `gorm:"index"`
+	VRID      int    `gorm:"column:vrid"`
+	IfIndex   int
+	IfName    string `gorm:"size:100"`
+	State     string `gorm:"size:20"`
+	VirtualIP string `gorm:"size:64"`
+	Priority  int
+}
+
+func (VrrpGroupPO) TableName() string { return "vrrp_groups" }
+
+type WirelessAPPO struct {
+	ID          uint      `gorm:"primaryKey"`
+	ACDeviceID  uint      `gorm:"index"`
+	ACName      string    `gorm:"size:200"`
+	Name        string    `gorm:"size:200"`
+	MAC         string    `gorm:"size:20;index"`
+	IP          string    `gorm:"size:64"`
+	Model       string    `gorm:"size:100"`
+	Serial      string    `gorm:"size:100"`
+	Status      string    `gorm:"size:20;index"`
+	ClientCount int
+	Channel2G   int
+	Channel5G   int
+	UtilPct     int
+	GroupName   string `gorm:"size:100"`
+	Site        string `gorm:"size:100;index"`
+	UptimeSecs  int64
+	LastSeen    time.Time
+}
+
+func (WirelessAPPO) TableName() string { return "wireless_aps" }
 
 type WirelessSTAPO struct {
 	ID       uint   `gorm:"primaryKey"`
@@ -250,6 +333,9 @@ type LinkPO struct {
 	Confidence float64
 	Status     string     `gorm:"size:10"`
 	Members    StringList `gorm:"type:text"`
+	Manual     bool       `gorm:"index"`
+	STPState   string     `gorm:"size:20"`
+	Note       string     `gorm:"size:300"`
 	FirstSeen  time.Time
 	LastSeen   time.Time
 }
@@ -348,8 +434,16 @@ func deviceToPO(d *biz.Device) *DevicePO {
 		LastPollAt: d.LastPollAt, LastError: d.LastError, FailCount: d.FailCount, ArpCount: d.ArpCount,
 		PosX: d.PosX, PosY: d.PosY, HasPos: d.HasPos,
 		RackID: d.RackID, RackUStart: d.RackUStart, RackUHeight: d.RackUHeight, RackSide: d.RackSide,
-		Boards: BoardList(d.Boards),
-		CreatedAt: d.CreatedAt,
+		Boards:            BoardList(d.Boards),
+		WriteCredentialID: d.WriteCredentialID,
+		AgentID:           d.AgentID,
+		PoeBudgetW:        d.PoeBudgetW,
+		PoeUsedW:          d.PoeUsedW,
+		HARole:            d.HARole,
+		HAGroup:           d.HAGroup,
+		PingRttMs:         d.PingRttMs,
+		PingLossPct:       d.PingLossPct,
+		CreatedAt:         d.CreatedAt,
 	}
 }
 
@@ -364,8 +458,16 @@ func deviceToBiz(p *DevicePO) *biz.Device {
 		LastPollAt: p.LastPollAt, LastError: p.LastError, FailCount: p.FailCount, ArpCount: p.ArpCount,
 		PosX: p.PosX, PosY: p.PosY, HasPos: p.HasPos,
 		RackID: p.RackID, RackUStart: p.RackUStart, RackUHeight: p.RackUHeight, RackSide: p.RackSide,
-		Boards: []biz.DeviceBoard(p.Boards),
-		CreatedAt: p.CreatedAt,
+		Boards:            []biz.DeviceBoard(p.Boards),
+		WriteCredentialID: p.WriteCredentialID,
+		AgentID:           p.AgentID,
+		PoeBudgetW:        p.PoeBudgetW,
+		PoeUsedW:          p.PoeUsedW,
+		HARole:            p.HARole,
+		HAGroup:           p.HAGroup,
+		PingRttMs:         p.PingRttMs,
+		PingLossPct:       p.PingLossPct,
+		CreatedAt:         p.CreatedAt,
 	}
 }
 
@@ -376,6 +478,10 @@ func interfaceToPO(deviceID uint, it *biz.Interface) InterfacePO {
 		MAC: it.MAC, Kind: it.Kind, AggIfIndex: it.AggIfIndex, MACCount: it.MACCount, Neighbor: it.Neighbor,
 		InOctets: it.InOctets, OutOctets: it.OutOctets, InBps: it.InBps, OutBps: it.OutBps,
 		UtilizationPct: it.UtilizationPct, InErrors: it.InErrors, OutErrors: it.OutErrors,
+		STPState: it.STPState, PoeStatus: it.PoeStatus, PoePowerW: it.PoePowerW,
+		OpticalPresent: it.OpticalPresent, OpticalRxDbm: it.OpticalRxDbm, OpticalTxDbm: it.OpticalTxDbm,
+		OpticalTempC: it.OpticalTempC, OpticalBiasMa: it.OpticalBiasMa, OpticalSerial: it.OpticalSerial,
+		OpticalModel: it.OpticalModel, PVID: it.PVID, PortMode: it.PortMode,
 	}
 }
 
@@ -386,6 +492,10 @@ func interfaceToBiz(p *InterfacePO) *biz.Interface {
 		MAC: p.MAC, Kind: p.Kind, AggIfIndex: p.AggIfIndex, MACCount: p.MACCount, Neighbor: p.Neighbor,
 		InOctets: p.InOctets, OutOctets: p.OutOctets, InBps: p.InBps, OutBps: p.OutBps,
 		UtilizationPct: p.UtilizationPct, InErrors: p.InErrors, OutErrors: p.OutErrors,
+		STPState: p.STPState, PoeStatus: p.PoeStatus, PoePowerW: p.PoePowerW,
+		OpticalPresent: p.OpticalPresent, OpticalRxDbm: p.OpticalRxDbm, OpticalTxDbm: p.OpticalTxDbm,
+		OpticalTempC: p.OpticalTempC, OpticalBiasMa: p.OpticalBiasMa, OpticalSerial: p.OpticalSerial,
+		OpticalModel: p.OpticalModel, PVID: p.PVID, PortMode: p.PortMode,
 	}
 }
 
@@ -412,6 +522,7 @@ func linkToBiz(p *LinkPO) *biz.Link {
 		ID: p.ID, Key: p.Key, ADeviceID: p.ADeviceID, AIfIndex: p.AIfIndex, AIfName: p.AIfName,
 		BDeviceID: p.BDeviceID, BIfIndex: p.BIfIndex, BIfName: p.BIfName, Kind: p.Kind,
 		Confidence: p.Confidence, Status: p.Status, Members: []string(p.Members),
+		Manual: p.Manual, STPState: p.STPState, Note: p.Note,
 		FirstSeen: p.FirstSeen, LastSeen: p.LastSeen,
 	}
 }

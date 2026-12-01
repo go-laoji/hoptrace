@@ -147,6 +147,17 @@ type Device struct {
 
 	// 背板/板卡端口布局配置（为空时前端根据采集到的接口自动分组）
 	Boards []DeviceBoard
+
+	// M4 扩展: 专属写凭据、远程采集 Agent、PoE 预算、双机热备状态与 Ping 质量
+	WriteCredentialID uint
+	AgentID           uint
+	AgentName         string
+	PoeBudgetW        int
+	PoeUsedW          int
+	HARole            string // standalone / master / backup
+	HAGroup           string
+	PingRttMs         float64
+	PingLossPct       float64
 }
 
 // DeviceBoard 设备背板/插槽板卡定义。
@@ -186,6 +197,73 @@ type Interface struct {
 	UtilizationPct float64
 	InErrors       int64
 	OutErrors      int64
+	STPState       string
+	PoeStatus      string
+	PoePowerW      float64
+	OpticalPresent bool
+	OpticalRxDbm   float64
+	OpticalTxDbm   float64
+	OpticalTempC   float64
+	OpticalBiasMa  float64
+	OpticalSerial  string
+	OpticalModel   string
+	PVID           int
+	PortMode       string
+}
+
+// DeviceMetricPoint 设备历史健康与 Ping 时序采样点。
+type DeviceMetricPoint struct {
+	At          time.Time
+	CPUUsage    int
+	MemUsage    int
+	Temperature int
+	PingRttMs   float64
+	PingLossPct float64
+	PoeUsedW    int
+}
+
+// RouteEntry 设备三层路由表项。
+type RouteEntry struct {
+	DeviceID uint   `json:"device_id"`
+	DestCIDR string `json:"dest_cidr"`
+	NextHop  string `json:"next_hop"`
+	IfIndex  int    `json:"if_index"`
+	IfName   string `json:"if_name"`
+	Protocol string `json:"protocol"` // connected / static / ospf / bgp / vrrp
+	Metric   int    `json:"metric"`
+	VRF      string `json:"vrf"`
+}
+
+// VrrpGroup 设备 VRRP 备份组状态。
+type VrrpGroup struct {
+	DeviceID  uint   `json:"device_id"`
+	VRID      int    `json:"vrid"`
+	IfIndex   int    `json:"if_index"`
+	IfName    string `json:"if_name"`
+	State     string `json:"state"` // master / backup / initialize
+	VirtualIP string `json:"virtual_ip"`
+	Priority  int    `json:"priority"`
+}
+
+// WirelessAP 无线 AC 纳管的独立无线 AP 台账。
+type WirelessAP struct {
+	ID          uint      `json:"id"`
+	ACDeviceID  uint      `json:"ac_device_id"`
+	ACName      string    `json:"ac_name"`
+	Name        string    `json:"name"`
+	MAC         string    `json:"mac"`
+	IP          string    `json:"ip"`
+	Model       string    `json:"model"`
+	Serial      string    `json:"serial"`
+	Status      string    `json:"status"` // online / offline / fault
+	ClientCount int       `json:"client_count"`
+	Channel2G   int       `json:"channel_2g"`
+	Channel5G   int       `json:"channel_5g"`
+	UtilPct     int       `json:"util_pct"`
+	GroupName   string    `json:"group_name"`
+	Site        string    `json:"site"`
+	UptimeSecs  int64     `json:"uptime_secs"`
+	LastSeen    time.Time `json:"last_seen"`
 }
 
 // InterfaceMetricPoint 接口历史速率与错包采样点。
@@ -254,6 +332,9 @@ type Link struct {
 	Confidence float64
 	Status     string
 	Members    []string
+	Manual     bool
+	STPState   string
+	Note       string
 	FirstSeen  time.Time
 	LastSeen   time.Time
 }
@@ -331,6 +412,7 @@ type EndpointChange struct {
 	Endpoint        *Endpoint
 	IsNew           bool
 	LocationChanged bool
+	HeartbeatOnly   bool
 	Events          []*EndpointEvent
 }
 
@@ -374,6 +456,15 @@ type Snapshot struct {
 	CPU          int
 	Mem          int
 	Temp         int
+	PoeBudgetW   int
+	PoeUsedW     int
+	HARole       string
+	HAGroup      string
+	PingRttMs    float64
+	PingLossPct  float64
+	Routes       []RouteEntry
+	VrrpGroups   []VrrpGroup
+	WirelessAPs  []WirelessAP
 	Warnings     []string
 }
 
@@ -416,6 +507,10 @@ type TopoLink struct {
 	InBps          int64
 	OutBps         int64
 	UtilizationPct float64
+	Manual         bool
+	RawID          uint
+	STPState       string
+	Note           string
 }
 
 type Topology struct {

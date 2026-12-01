@@ -281,6 +281,7 @@ func ComputeEndpointChanges(in EndpointInput) []*EndpointChange {
 		ch := &EndpointChange{Endpoint: e}
 		var evs []*EndpointEvent
 		prevStatus := e.Status
+		prevSnap := *e
 
 		// 位置选择:现位置仍在候选中则保持
 		var chosen candidate
@@ -378,6 +379,25 @@ func ComputeEndpointChanges(in EndpointInput) []*EndpointChange {
 			}
 		}
 		ch.Events = evs
+		if !ch.IsNew && !ch.LocationChanged && len(evs) == 0 &&
+			prevSnap.Status == EndpointOnline && e.Status == EndpointOnline &&
+			prevSnap.MissCount == 0 && e.MissCount == 0 &&
+			prevSnap.PendingRounds == 0 && e.PendingRounds == 0 &&
+			prevSnap.DeviceID == e.DeviceID && prevSnap.IfIndex == e.IfIndex &&
+			prevSnap.VLAN == e.VLAN && prevSnap.IP == e.IP &&
+			len(prevSnap.IPs) == len(e.IPs) &&
+			prevSnap.AccessType == e.AccessType && prevSnap.SSID == e.SSID &&
+			prevSnap.APName == e.APName && prevSnap.RSSI == e.RSSI &&
+			prevSnap.Vendor == e.Vendor && prevSnap.Type == e.Type && prevSnap.Name == e.Name {
+			sameIPs := true
+			for idx := range e.IPs {
+				if prevSnap.IPs[idx] != e.IPs[idx] {
+					sameIPs = false
+					break
+				}
+			}
+			ch.HeartbeatOnly = sameIPs
+		}
 		changes = append(changes, ch)
 	}
 

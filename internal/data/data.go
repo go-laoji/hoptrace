@@ -2,8 +2,10 @@ package data
 
 import (
 	"fmt"
+	stdlog "log"
 	"os"
 	"path/filepath"
+	"time"
 
 	"hoptrace/internal/conf"
 
@@ -67,24 +69,48 @@ func NewData(c *conf.Data, sec *conf.Security) (*Data, func(), error) {
 				}
 			}
 		}
-		dialector = sqlite.Open(source + "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)")
+		dialector = sqlite.Open(source + "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=temp_store(MEMORY)&_pragma=cache_size(-20000)&_pragma=busy_timeout(10000)")
 	case "postgres", "postgresql":
 		dialector = postgres.Open(source)
 	default:
 		return nil, nil, fmt.Errorf("unsupported database driver: %s", driver)
 	}
 
-	gormCfg := &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)}
+	logLevel := logger.Warn
 	if dc.GetDebug() {
-		gormCfg.Logger = logger.Default.LogMode(logger.Info)
+		logLevel = logger.Info
+	}
+	gormCfg := &gorm.Config{
+		Logger: logger.New(stdlog.New(os.Stdout, "\r\n", stdlog.LstdFlags), logger.Config{
+			SlowThreshold:             500 * time.Millisecond,
+			LogLevel:                  logLevel,
+			IgnoreRecordNotFoundError: true,
+			Colorful:                  false,
+		}),
 	}
 	db, err := gorm.Open(dialector, gormCfg)
 	if err != nil {
 		return nil, nil, err
 	}
-	if driver == "sqlite" {
-		if sqlDB, err := db.DB(); err == nil {
-			sqlDB.SetMaxOpenConns(1) // 避免 SQLite 并发写锁冲突
+	if sqlDB, err := db.DB(); err == nil {
+		if driver == "sqlite" {
+			sqlDB.SetMaxOpenConns(1) // 配合批量事务缩短写锁驻留时间(<5ms),杜绝 SQLITE_BUSY
+		} else {
+			maxOpen := int(dc.GetMaxOpenConns())
+			if maxOpen <= 0 {
+				maxOpen = 25
+			}
+			maxIdle := int(dc.GetMaxIdleConns())
+			if maxIdle <= 0 {
+				maxIdle = 10
+			}
+			life := dc.GetConnMaxLifetime().AsDuration()
+			if life <= 0 {
+				life = 30 * time.Minute
+			}
+			sqlDB.SetMaxOpenConns(maxOpen)
+			sqlDB.SetMaxIdleConns(maxIdle)
+			sqlDB.SetConnMaxLifetime(life)
 		}
 	}
 
@@ -110,7 +136,11 @@ func NewData(c *conf.Data, sec *conf.Security) (*Data, func(), error) {
 			&SyslogPO{},
 			&ConfigBackupPO{},
 			&InterfaceMetricPO{},
+			&DeviceMetricPO{},
+			&RouteEntryPO{},
+			&VrrpGroupPO{},
 			&WirelessSTAPO{},
+			&WirelessAPPO{},
 			&SitePO{},
 			&RackPO{},
 			&OfficeZonePO{},

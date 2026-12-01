@@ -467,16 +467,9 @@ func (uc *EndpointUsecase) Sync(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	nbs := []*Neighbor(nil)
-	for _, d := range devs {
-		if !d.Managed {
-			continue
-		}
-		n, err := uc.devices.ListNeighbors(ctx, d.ID)
-		if err != nil {
-			return err
-		}
-		nbs = append(nbs, n...)
+	nbs, err := uc.devices.ListAllNeighbors(ctx)
+	if err != nil {
+		return err
 	}
 	existing, err := uc.repo.ListAll(ctx)
 	if err != nil {

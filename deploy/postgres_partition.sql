@@ -32,6 +32,36 @@ CREATE TABLE IF NOT EXISTS endpoint_locations (
 
 CREATE INDEX IF NOT EXISTS idx_endpoint_locations_ep_since ON endpoint_locations (endpoint_id, since DESC);
 
+CREATE TABLE IF NOT EXISTS interface_metrics (
+    id              BIGSERIAL,
+    device_id       BIGINT NOT NULL,
+    if_index        INTEGER NOT NULL,
+    at              TIMESTAMPTZ NOT NULL,
+    in_bps          BIGINT NOT NULL DEFAULT 0,
+    out_bps         BIGINT NOT NULL DEFAULT 0,
+    utilization_pct DOUBLE PRECISION NOT NULL DEFAULT 0,
+    in_errors       BIGINT NOT NULL DEFAULT 0,
+    out_errors      BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (id, at)
+) PARTITION BY RANGE (at);
+
+CREATE INDEX IF NOT EXISTS idx_ifm_dev_idx_at ON interface_metrics (device_id, if_index, at DESC);
+
+CREATE TABLE IF NOT EXISTS device_metrics (
+    id            BIGSERIAL,
+    device_id     BIGINT NOT NULL,
+    at            TIMESTAMPTZ NOT NULL,
+    cpu_usage     INTEGER NOT NULL DEFAULT 0,
+    mem_usage     INTEGER NOT NULL DEFAULT 0,
+    temperature   INTEGER NOT NULL DEFAULT 0,
+    ping_rtt_ms   DOUBLE PRECISION NOT NULL DEFAULT 0,
+    ping_loss_pct DOUBLE PRECISION NOT NULL DEFAULT 0,
+    poe_used_w    INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (id, at)
+) PARTITION BY RANGE (at);
+
+CREATE INDEX IF NOT EXISTS idx_devm_dev_at ON device_metrics (device_id, at DESC);
+
 -- 自动预建未来 N 个月的按月分区
 CREATE OR REPLACE FUNCTION create_hoptrace_partitions(months_ahead INT DEFAULT 3)
 RETURNS VOID AS $$

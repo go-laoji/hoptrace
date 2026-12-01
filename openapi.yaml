@@ -6,6 +6,196 @@ info:
     title: ""
     version: 0.0.1
 paths:
+    /api/v1/agent-channel/events:
+        post:
+            tags:
+                - AgentService
+            operationId: AgentService_ReportEvents
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.ReportAgentEventsRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /api/v1/agent-channel/heartbeat:
+        post:
+            tags:
+                - AgentService
+            description: Agent -> Server 控制与数据上报通道(使用 x-agent-token 鉴权)
+            operationId: AgentService_Heartbeat
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.AgentHeartbeatRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.AgentHeartbeatReply'
+    /api/v1/agent-channel/snapshots:
+        post:
+            tags:
+                - AgentService
+            operationId: AgentService_ReportSnapshots
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.ReportAgentSnapshotsRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.ReportAgentSnapshotsReply'
+    /api/v1/agent-channel/tasks/pull:
+        post:
+            tags:
+                - AgentService
+            operationId: AgentService_PullTasks
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.PullAgentTasksRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.PullAgentTasksReply'
+    /api/v1/agent-channel/tasks/result:
+        post:
+            tags:
+                - AgentService
+            operationId: AgentService_ReportTaskResult
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.ReportAgentTaskResultRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /api/v1/agents:
+        get:
+            tags:
+                - AgentService
+            description: 管理端 API
+            operationId: AgentService_ListAgents
+            parameters:
+                - name: site
+                  in: query
+                  schema:
+                    type: string
+                - name: status
+                  in: query
+                  schema:
+                    type: string
+                - name: keyword
+                  in: query
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.ListAgentsReply'
+        post:
+            tags:
+                - AgentService
+            operationId: AgentService_CreateAgent
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.CreateAgentRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.CreateAgentReply'
+    /api/v1/agents/{id}:
+        put:
+            tags:
+                - AgentService
+            operationId: AgentService_UpdateAgent
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.UpdateAgentRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.Agent'
+        delete:
+            tags:
+                - AgentService
+            operationId: AgentService_DeleteAgent
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /api/v1/agents/{id}/rotate-token:
+        post:
+            tags:
+                - AgentService
+            operationId: AgentService_RotateAgentToken
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.RotateAgentTokenRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.CreateAgentReply'
     /api/v1/alerts:
         get:
             tags:
@@ -34,6 +224,14 @@ paths:
                   schema:
                     type: integer
                     format: int32
+                - name: includeSuppressed
+                  in: query
+                  schema:
+                    type: boolean
+                - name: site
+                  in: query
+                  schema:
+                    type: string
             responses:
                 "200":
                     description: OK
@@ -109,6 +307,50 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/hoptrace.v1.TestChannelReply'
+    /api/v1/alerts/maintenance-windows:
+        get:
+            tags:
+                - AlertService
+            operationId: AlertService_ListMaintenanceWindows
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.ListMaintenanceWindowsReply'
+        post:
+            tags:
+                - AlertService
+            operationId: AlertService_SaveMaintenanceWindow
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.SaveMaintenanceWindowRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.MaintenanceWindow'
+    /api/v1/alerts/maintenance-windows/{id}:
+        delete:
+            tags:
+                - AlertService
+            operationId: AlertService_DeleteMaintenanceWindow
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content: {}
     /api/v1/alerts/{id}/ack:
         post:
             tags:
@@ -157,6 +399,45 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/hoptrace.v1.Alert'
+    /api/v1/audit-logs:
+        get:
+            tags:
+                - AuthService
+            operationId: AuthService_ListAuditLogs
+            parameters:
+                - name: username
+                  in: query
+                  schema:
+                    type: string
+                - name: action
+                  in: query
+                  schema:
+                    type: string
+                - name: resource
+                  in: query
+                  schema:
+                    type: string
+                - name: keyword
+                  in: query
+                  schema:
+                    type: string
+                - name: page
+                  in: query
+                  schema:
+                    type: integer
+                    format: int32
+                - name: pageSize
+                  in: query
+                  schema:
+                    type: integer
+                    format: int32
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.ListAuditLogsReply'
     /api/v1/auth/login:
         post:
             tags:
@@ -187,6 +468,36 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/hoptrace.v1.CurrentUserReply'
+    /api/v1/auth/oidc/callback:
+        post:
+            tags:
+                - AuthService
+            operationId: AuthService_OIDCCallback
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.OIDCCallbackRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.LoginReply'
+    /api/v1/auth/oidc/config:
+        get:
+            tags:
+                - AuthService
+            operationId: AuthService_GetOIDCConfig
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.OIDCConfigReply'
     /api/v1/auth/password:
         post:
             tags:
@@ -202,6 +513,22 @@ paths:
                 "200":
                     description: OK
                     content: {}
+    /api/v1/auth/sse-ticket:
+        post:
+            tags:
+                - AuthService
+            operationId: AuthService_IssueSSETicket
+            requestBody:
+                content:
+                    application/json: {}
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.IssueSSETicketReply'
     /api/v1/backups:
         get:
             tags:
@@ -594,6 +921,10 @@ paths:
                   in: query
                   schema:
                     type: string
+                - name: agentId
+                  in: query
+                  schema:
+                    type: string
             responses:
                 "200":
                     description: OK
@@ -665,6 +996,47 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/hoptrace.v1.ListInterfaceMetricsReply'
+    /api/v1/devices/{deviceId}/metrics:
+        get:
+            tags:
+                - DeviceService
+            operationId: DeviceService_ListDeviceMetrics
+            parameters:
+                - name: deviceId
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+                - name: limit
+                  in: query
+                  schema:
+                    type: integer
+                    format: int32
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.ListDeviceMetricsReply'
+    /api/v1/devices/{deviceId}/routes:
+        get:
+            tags:
+                - DeviceService
+            operationId: DeviceService_ListDeviceRoutes
+            parameters:
+                - name: deviceId
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.ListDeviceRoutesReply'
     /api/v1/devices/{id}:
         get:
             tags:
@@ -992,6 +1364,129 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/hoptrace.v1.ListAnomaliesReply'
+    /api/v1/ipam/bindings:
+        get:
+            tags:
+                - IpamService
+            operationId: IpamService_ListIpBindings
+            parameters:
+                - name: site
+                  in: query
+                  schema:
+                    type: string
+                - name: status
+                  in: query
+                  schema:
+                    type: string
+                - name: keyword
+                  in: query
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.ListIpBindingsReply'
+        post:
+            tags:
+                - IpamService
+            operationId: IpamService_SaveIpBinding
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.SaveIpBindingRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.IpBinding'
+    /api/v1/ipam/bindings/{id}:
+        delete:
+            tags:
+                - IpamService
+            operationId: IpamService_DeleteIpBinding
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /api/v1/ipam/history:
+        get:
+            tags:
+                - IpamService
+            operationId: IpamService_GetIpHistory
+            parameters:
+                - name: ip
+                  in: query
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.GetIpHistoryReply'
+    /api/v1/ipam/reservations:
+        get:
+            tags:
+                - IpamService
+            operationId: IpamService_ListIpReservations
+            parameters:
+                - name: cidr
+                  in: query
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.ListIpReservationsReply'
+        post:
+            tags:
+                - IpamService
+            operationId: IpamService_SaveIpReservation
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.SaveIpReservationRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.IpReservation'
+    /api/v1/ipam/reservations/{id}:
+        delete:
+            tags:
+                - IpamService
+            operationId: IpamService_DeleteIpReservation
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content: {}
     /api/v1/ipam/subnet:
         get:
             tags:
@@ -1021,6 +1516,56 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/hoptrace.v1.ListSubnetsReply'
+        post:
+            tags:
+                - IpamService
+            operationId: IpamService_SaveSubnet
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.SaveSubnetRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.SubnetSummary'
+    /api/v1/ipam/subnets/scan:
+        post:
+            tags:
+                - IpamService
+            operationId: IpamService_ScanSubnet
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.ScanSubnetRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.ScanSubnetReply'
+    /api/v1/ipam/subnets/{id}:
+        delete:
+            tags:
+                - IpamService
+            operationId: IpamService_DeleteSubnet
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content: {}
     /api/v1/office-scene:
         get:
             tags:
@@ -1367,6 +1912,83 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/hoptrace.v1.Endpoint'
+    /api/v1/reports:
+        get:
+            tags:
+                - ReportService
+            operationId: ReportService_ListReports
+            parameters:
+                - name: site
+                  in: query
+                  schema:
+                    type: string
+                - name: page
+                  in: query
+                  schema:
+                    type: integer
+                    format: int32
+                - name: pageSize
+                  in: query
+                  schema:
+                    type: integer
+                    format: int32
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.ListReportsReply'
+    /api/v1/reports/generate:
+        post:
+            tags:
+                - ReportService
+            operationId: ReportService_GenerateReport
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.GenerateReportRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.InspectionReport'
+    /api/v1/reports/{id}:
+        get:
+            tags:
+                - ReportService
+            operationId: ReportService_GetReport
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.InspectionReport'
+        delete:
+            tags:
+                - ReportService
+            operationId: ReportService_DeleteReport
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content: {}
     /api/v1/sites:
         get:
             tags:
@@ -1567,6 +2189,45 @@ paths:
                 - TopologyService
             description: 重置所有节点自定义坐标
             operationId: TopologyService_ResetLayout
+            parameters:
+                - name: site
+                  in: query
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /api/v1/topology/links:
+        post:
+            tags:
+                - TopologyService
+            description: 手工自定义拓扑链路
+            operationId: TopologyService_CreateManualLink
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.CreateManualLinkRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.TopoLink'
+    /api/v1/topology/links/{id}:
+        delete:
+            tags:
+                - TopologyService
+            operationId: TopologyService_DeleteManualLink
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
             responses:
                 "200":
                     description: OK
@@ -1581,6 +2242,86 @@ paths:
                 content:
                     application/json: {}
                 required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /api/v1/topology/snapshots:
+        get:
+            tags:
+                - TopologyService
+            operationId: TopologyService_ListTopologySnapshots
+            parameters:
+                - name: site
+                  in: query
+                  schema:
+                    type: string
+                - name: limit
+                  in: query
+                  schema:
+                    type: integer
+                    format: int32
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.ListTopologySnapshotsReply'
+        post:
+            tags:
+                - TopologyService
+            description: 拓扑历史快照与对比
+            operationId: TopologyService_CreateTopologySnapshot
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.CreateTopologySnapshotRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.TopologySnapshot'
+    /api/v1/topology/snapshots/diff:
+        get:
+            tags:
+                - TopologyService
+            operationId: TopologyService_DiffTopologySnapshots
+            parameters:
+                - name: fromId
+                  in: query
+                  schema:
+                    type: string
+                - name: toId
+                  in: query
+                  schema:
+                    type: string
+                - name: site
+                  in: query
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.DiffTopologySnapshotsReply'
+    /api/v1/topology/snapshots/{id}:
+        delete:
+            tags:
+                - TopologyService
+            operationId: TopologyService_DeleteTopologySnapshot
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
             responses:
                 "200":
                     description: OK
@@ -1637,6 +2378,29 @@ paths:
                             schema:
                                 $ref: '#/components/schemas/hoptrace.v1.User'
     /api/v1/users/{id}:
+        put:
+            tags:
+                - AuthService
+            operationId: AuthService_UpdateUser
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.UpdateUserRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.User'
         delete:
             tags:
                 - AuthService
@@ -1651,12 +2415,233 @@ paths:
                 "200":
                     description: OK
                     content: {}
+    /api/v1/users/{id}/reset-password:
+        post:
+            tags:
+                - AuthService
+            operationId: AuthService_ResetUserPassword
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.ResetUserPasswordRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /api/v1/wireless-aps:
+        get:
+            tags:
+                - DeviceService
+            operationId: DeviceService_ListWirelessAPs
+            parameters:
+                - name: acDeviceId
+                  in: query
+                  schema:
+                    type: string
+                - name: site
+                  in: query
+                  schema:
+                    type: string
+                - name: status
+                  in: query
+                  schema:
+                    type: string
+                - name: keyword
+                  in: query
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.ListWirelessAPsReply'
 components:
     schemas:
         hoptrace.v1.AckAlertRequest:
             type: object
             properties:
                 id:
+                    type: string
+        hoptrace.v1.Agent:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                site:
+                    type: string
+                description:
+                    type: string
+                status:
+                    type: string
+                version:
+                    type: string
+                hostname:
+                    type: string
+                ip:
+                    type: string
+                deviceCount:
+                    type: integer
+                    format: int32
+                pendingTasks:
+                    type: integer
+                    format: int32
+                lastHeartbeatAt:
+                    type: string
+                createdAt:
+                    type: string
+                enabled:
+                    type: boolean
+        hoptrace.v1.AgentHeartbeatReply:
+            type: object
+            properties:
+                agentId:
+                    type: string
+                name:
+                    type: string
+                site:
+                    type: string
+                pollIntervalSec:
+                    type: integer
+                    format: int32
+                serverTime:
+                    type: string
+        hoptrace.v1.AgentHeartbeatRequest:
+            type: object
+            properties:
+                version:
+                    type: string
+                hostname:
+                    type: string
+                ip:
+                    type: string
+        hoptrace.v1.AgentSNMPCredential:
+            type: object
+            properties:
+                version:
+                    type: string
+                community:
+                    type: string
+                username:
+                    type: string
+                authProtocol:
+                    type: string
+                authPassword:
+                    type: string
+                privProtocol:
+                    type: string
+                privPassword:
+                    type: string
+                port:
+                    type: integer
+                    format: int32
+        hoptrace.v1.AgentSnapshotItem:
+            type: object
+            properties:
+                taskId:
+                    type: string
+                deviceId:
+                    type: string
+                mgmtIp:
+                    type: string
+                error:
+                    type: string
+                pingRttMs:
+                    type: number
+                    format: double
+                pingLossPct:
+                    type: number
+                    format: double
+                collectedAt:
+                    type: string
+                snapshotJson:
+                    type: string
+        hoptrace.v1.AgentSyslogEvent:
+            type: object
+            properties:
+                sourceIp:
+                    type: string
+                rawMessage:
+                    type: string
+                receivedAt:
+                    type: string
+        hoptrace.v1.AgentTask:
+            type: object
+            properties:
+                id:
+                    type: string
+                kind:
+                    type: string
+                deviceId:
+                    type: string
+                mgmtIp:
+                    type: string
+                snmpPort:
+                    type: integer
+                    format: int32
+                vendor:
+                    type: string
+                family:
+                    type: string
+                refId:
+                    type: string
+                controlAction:
+                    type: string
+                ifIndex:
+                    type: integer
+                    format: int32
+                ifName:
+                    type: string
+                paramValue:
+                    type: string
+                protocol:
+                    type: string
+                commands:
+                    type: string
+                snmpCred:
+                    $ref: '#/components/schemas/hoptrace.v1.AgentSNMPCredential'
+                writeCred:
+                    $ref: '#/components/schemas/hoptrace.v1.AgentWriteCredential'
+        hoptrace.v1.AgentTrapEvent:
+            type: object
+            properties:
+                sourceIp:
+                    type: string
+                trapOid:
+                    type: string
+                ifIndex:
+                    type: integer
+                    format: int32
+                detail:
+                    type: string
+                receivedAt:
+                    type: string
+        hoptrace.v1.AgentWriteCredential:
+            type: object
+            properties:
+                protocol:
+                    type: string
+                username:
+                    type: string
+                password:
+                    type: string
+                port:
+                    type: integer
+                    format: int32
+                privateKey:
+                    type: string
+                enablePassword:
                     type: string
         hoptrace.v1.Alert:
             type: object
@@ -1665,7 +2650,7 @@ components:
                     type: string
                 kind:
                     type: string
-                    description: device_offline / link_down / new_endpoint / endpoint_moved / ip_conflict / suspect_hub / syslog_security
+                    description: device_offline / link_down / new_endpoint / endpoint_moved / ip_conflict / suspect_hub / syslog_security / optical_low_power / binding_violation
                 severity:
                     type: string
                 title:
@@ -1686,6 +2671,14 @@ components:
                     type: string
                 updatedAt:
                     type: string
+                suppressed:
+                    type: boolean
+                suppressedBy:
+                    type: string
+                resolvedAt:
+                    type: string
+                site:
+                    type: string
         hoptrace.v1.AlertChannel:
             type: object
             properties:
@@ -1695,7 +2688,7 @@ components:
                     type: string
                 kind:
                     type: string
-                    description: wecom / dingtalk / feishu / webhook
+                    description: wecom / dingtalk / feishu / webhook / smtp
                 webhookUrl:
                     type: string
                 secret:
@@ -1708,6 +2701,21 @@ components:
                         type: string
                 createdAt:
                     type: string
+                hasSecret:
+                    type: boolean
+                smtpHost:
+                    type: string
+                smtpPort:
+                    type: integer
+                    format: int32
+                smtpUser:
+                    type: string
+                smtpFrom:
+                    type: string
+                smtpTo:
+                    type: string
+                hasSmtpPassword:
+                    type: boolean
         hoptrace.v1.ApproveControlActionRequest:
             type: object
             properties:
@@ -1743,6 +2751,29 @@ components:
                     type: array
                     items:
                         type: string
+        hoptrace.v1.AuditLog:
+            type: object
+            properties:
+                id:
+                    type: string
+                username:
+                    type: string
+                role:
+                    type: string
+                action:
+                    type: string
+                resource:
+                    type: string
+                targetId:
+                    type: string
+                detail:
+                    type: string
+                clientIp:
+                    type: string
+                status:
+                    type: string
+                createdAt:
+                    type: string
         hoptrace.v1.BatchImportEndpointsReply:
             type: object
             properties:
@@ -1849,6 +2880,22 @@ components:
                     type: string
                 rolledBackAt:
                     type: string
+        hoptrace.v1.CreateAgentReply:
+            type: object
+            properties:
+                agent:
+                    $ref: '#/components/schemas/hoptrace.v1.Agent'
+                token:
+                    type: string
+        hoptrace.v1.CreateAgentRequest:
+            type: object
+            properties:
+                name:
+                    type: string
+                site:
+                    type: string
+                description:
+                    type: string
         hoptrace.v1.CreateControlActionRequest:
             type: object
             properties:
@@ -1884,6 +2931,33 @@ components:
                 site:
                     type: string
                 location:
+                    type: string
+                writeCredentialId:
+                    type: string
+                agentId:
+                    type: string
+        hoptrace.v1.CreateManualLinkRequest:
+            type: object
+            properties:
+                aDeviceId:
+                    type: string
+                aIfIndex:
+                    type: integer
+                    format: int32
+                aIfName:
+                    type: string
+                bDeviceId:
+                    type: string
+                bIfIndex:
+                    type: integer
+                    format: int32
+                bIfName:
+                    type: string
+                kind:
+                    type: string
+                status:
+                    type: string
+                note:
                     type: string
         hoptrace.v1.CreateOfficeZoneRequest:
             type: object
@@ -1971,6 +3045,15 @@ components:
                         type: string
                 description:
                     type: string
+                agentId:
+                    type: string
+        hoptrace.v1.CreateTopologySnapshotRequest:
+            type: object
+            properties:
+                name:
+                    type: string
+                site:
+                    type: string
         hoptrace.v1.CreateUserRequest:
             type: object
             properties:
@@ -1982,6 +3065,10 @@ components:
                     type: string
                 role:
                     type: string
+                allowedSites:
+                    type: array
+                    items:
+                        type: string
         hoptrace.v1.Credential:
             type: object
             properties:
@@ -2144,6 +3231,28 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/hoptrace.v1.DeviceBoard'
+                writeCredentialId:
+                    type: string
+                agentId:
+                    type: string
+                agentName:
+                    type: string
+                poeBudgetW:
+                    type: integer
+                    format: int32
+                poeUsedW:
+                    type: integer
+                    format: int32
+                haRole:
+                    type: string
+                haGroup:
+                    type: string
+                pingRttMs:
+                    type: number
+                    format: double
+                pingLossPct:
+                    type: number
+                    format: double
         hoptrace.v1.DeviceBoard:
             type: object
             properties:
@@ -2169,6 +3278,29 @@ components:
                     type: integer
                     format: int32
                 uplinkStart:
+                    type: integer
+                    format: int32
+        hoptrace.v1.DeviceMetricPoint:
+            type: object
+            properties:
+                at:
+                    type: string
+                cpuUsage:
+                    type: integer
+                    format: int32
+                memUsage:
+                    type: integer
+                    format: int32
+                temperature:
+                    type: integer
+                    format: int32
+                pingRttMs:
+                    type: number
+                    format: double
+                pingLossPct:
+                    type: number
+                    format: double
+                poeUsedW:
                     type: integer
                     format: int32
         hoptrace.v1.DiffBackupsReply:
@@ -2201,6 +3333,35 @@ components:
                     format: int32
                 text:
                     type: string
+        hoptrace.v1.DiffTopologySnapshotsReply:
+            type: object
+            properties:
+                from:
+                    $ref: '#/components/schemas/hoptrace.v1.TopologySnapshot'
+                to:
+                    $ref: '#/components/schemas/hoptrace.v1.TopologySnapshot'
+                addedNodes:
+                    type: integer
+                    format: int32
+                removedNodes:
+                    type: integer
+                    format: int32
+                changedNodes:
+                    type: integer
+                    format: int32
+                addedLinks:
+                    type: integer
+                    format: int32
+                removedLinks:
+                    type: integer
+                    format: int32
+                changedLinks:
+                    type: integer
+                    format: int32
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.TopologyDiffItem'
         hoptrace.v1.DiscoveryJob:
             type: object
             properties:
@@ -2380,6 +3541,22 @@ components:
             properties:
                 id:
                     type: string
+        hoptrace.v1.GenerateReportRequest:
+            type: object
+            properties:
+                title:
+                    type: string
+                site:
+                    type: string
+                period:
+                    type: string
+        hoptrace.v1.GetIpHistoryReply:
+            type: object
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.IpHistoryEntry'
         hoptrace.v1.HotInterface:
             type: object
             properties:
@@ -2420,6 +3597,58 @@ components:
                 peerId:
                     type: string
                 level:
+                    type: string
+        hoptrace.v1.InspectionReport:
+            type: object
+            properties:
+                id:
+                    type: string
+                title:
+                    type: string
+                site:
+                    type: string
+                period:
+                    type: string
+                healthScore:
+                    type: integer
+                    format: int32
+                summary:
+                    type: string
+                devicesTotal:
+                    type: string
+                devicesOnline:
+                    type: string
+                devicesOffline:
+                    type: string
+                endpointsTotal:
+                    type: string
+                endpointsOnline:
+                    type: string
+                openAlerts:
+                    type: string
+                criticalAlerts:
+                    type: string
+                ipConflicts:
+                    type: string
+                bindingViolations:
+                    type: string
+                opticalWarnings:
+                    type: string
+                backupChanges7d:
+                    type: string
+                risks:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.ReportRiskItem'
+                topInterfaces:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.HotInterface'
+                contentMarkdown:
+                    type: string
+                createdBy:
+                    type: string
+                createdAt:
                     type: string
         hoptrace.v1.Interface:
             type: object
@@ -2466,6 +3695,36 @@ components:
                     type: string
                 outErrors:
                     type: string
+                stpState:
+                    type: string
+                poeStatus:
+                    type: string
+                poePowerW:
+                    type: number
+                    format: double
+                opticalPresent:
+                    type: boolean
+                opticalRxDbm:
+                    type: number
+                    format: double
+                opticalTxDbm:
+                    type: number
+                    format: double
+                opticalTempC:
+                    type: number
+                    format: double
+                opticalBiasMa:
+                    type: number
+                    format: double
+                opticalSerial:
+                    type: string
+                opticalModel:
+                    type: string
+                pvid:
+                    type: integer
+                    format: int32
+                portMode:
+                    type: string
         hoptrace.v1.InterfaceMetricPoint:
             type: object
             properties:
@@ -2481,6 +3740,59 @@ components:
                 inErrors:
                     type: string
                 outErrors:
+                    type: string
+        hoptrace.v1.IpBinding:
+            type: object
+            properties:
+                id:
+                    type: string
+                ip:
+                    type: string
+                mac:
+                    type: string
+                deviceId:
+                    type: string
+                deviceName:
+                    type: string
+                ifIndex:
+                    type: integer
+                    format: int32
+                ifName:
+                    type: string
+                site:
+                    type: string
+                owner:
+                    type: string
+                remark:
+                    type: string
+                autoBlock:
+                    type: boolean
+                status:
+                    type: string
+                violationDetail:
+                    type: string
+                createdAt:
+                    type: string
+        hoptrace.v1.IpHistoryEntry:
+            type: object
+            properties:
+                id:
+                    type: string
+                ip:
+                    type: string
+                mac:
+                    type: string
+                endpointName:
+                    type: string
+                deviceId:
+                    type: string
+                deviceName:
+                    type: string
+                ifName:
+                    type: string
+                firstSeen:
+                    type: string
+                lastSeen:
                     type: string
         hoptrace.v1.IpLease:
             type: object
@@ -2505,6 +3817,44 @@ components:
                     type: string
                 ifName:
                     type: string
+                reserved:
+                    type: boolean
+                reservationKind:
+                    type: string
+                reservationNote:
+                    type: string
+                pingAlive:
+                    type: boolean
+                compliance:
+                    type: string
+        hoptrace.v1.IpReservation:
+            type: object
+            properties:
+                id:
+                    type: string
+                cidr:
+                    type: string
+                ip:
+                    type: string
+                kind:
+                    type: string
+                hostname:
+                    type: string
+                mac:
+                    type: string
+                owner:
+                    type: string
+                remark:
+                    type: string
+                createdAt:
+                    type: string
+        hoptrace.v1.IssueSSETicketReply:
+            type: object
+            properties:
+                ticket:
+                    type: string
+                expiresAt:
+                    type: string
         hoptrace.v1.KV:
             type: object
             properties:
@@ -2512,6 +3862,13 @@ components:
                     type: string
                 value:
                     type: string
+        hoptrace.v1.ListAgentsReply:
+            type: object
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.Agent'
         hoptrace.v1.ListAlertsReply:
             type: object
             properties:
@@ -2528,6 +3885,15 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/hoptrace.v1.NetworkAnomaly'
+        hoptrace.v1.ListAuditLogsReply:
+            type: object
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.AuditLog'
+                total:
+                    type: string
         hoptrace.v1.ListBackupsReply:
             type: object
             properties:
@@ -2560,6 +3926,28 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/hoptrace.v1.Credential'
+        hoptrace.v1.ListDeviceMetricsReply:
+            type: object
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.DeviceMetricPoint'
+        hoptrace.v1.ListDeviceRoutesReply:
+            type: object
+            properties:
+                routes:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.RouteEntry'
+                vrrpGroups:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.VrrpGroup'
+                haRole:
+                    type: string
+                haGroup:
+                    type: string
         hoptrace.v1.ListDevicesReply:
             type: object
             properties:
@@ -2601,6 +3989,20 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/hoptrace.v1.Interface'
+        hoptrace.v1.ListIpBindingsReply:
+            type: object
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.IpBinding'
+        hoptrace.v1.ListIpReservationsReply:
+            type: object
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.IpReservation'
         hoptrace.v1.ListJobsReply:
             type: object
             properties:
@@ -2608,6 +4010,13 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/hoptrace.v1.DiscoveryJob'
+        hoptrace.v1.ListMaintenanceWindowsReply:
+            type: object
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.MaintenanceWindow'
         hoptrace.v1.ListOfficeZonesReply:
             type: object
             properties:
@@ -2622,6 +4031,15 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/hoptrace.v1.Rack'
+        hoptrace.v1.ListReportsReply:
+            type: object
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.InspectionReport'
+                total:
+                    type: string
         hoptrace.v1.ListSitesReply:
             type: object
             properties:
@@ -2645,6 +4063,13 @@ components:
                         $ref: '#/components/schemas/hoptrace.v1.SyslogEntry'
                 total:
                     type: string
+        hoptrace.v1.ListTopologySnapshotsReply:
+            type: object
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.TopologySnapshot'
         hoptrace.v1.ListUsersReply:
             type: object
             properties:
@@ -2652,6 +4077,13 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/hoptrace.v1.User'
+        hoptrace.v1.ListWirelessAPsReply:
+            type: object
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.WirelessAP'
         hoptrace.v1.ListWriteCredentialsReply:
             type: object
             properties:
@@ -2674,6 +4106,31 @@ components:
                 username:
                     type: string
                 password:
+                    type: string
+        hoptrace.v1.MaintenanceWindow:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                site:
+                    type: string
+                deviceIds:
+                    type: array
+                    items:
+                        type: string
+                startsAt:
+                    type: string
+                endsAt:
+                    type: string
+                reason:
+                    type: string
+                createdBy:
+                    type: string
+                active:
+                    type: boolean
+                createdAt:
                     type: string
         hoptrace.v1.MountDeviceRequest:
             type: object
@@ -2734,6 +4191,30 @@ components:
                 y:
                     type: number
                     format: double
+        hoptrace.v1.OIDCCallbackRequest:
+            type: object
+            properties:
+                code:
+                    type: string
+                state:
+                    type: string
+                mockUsername:
+                    type: string
+                mockDisplayName:
+                    type: string
+        hoptrace.v1.OIDCConfigReply:
+            type: object
+            properties:
+                enabled:
+                    type: boolean
+                providerName:
+                    type: string
+                authorizeUrl:
+                    type: string
+                state:
+                    type: string
+                mockMode:
+                    type: boolean
         hoptrace.v1.OfficeScene:
             type: object
             properties:
@@ -2848,6 +4329,19 @@ components:
             properties:
                 id:
                     type: string
+        hoptrace.v1.PullAgentTasksReply:
+            type: object
+            properties:
+                tasks:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.AgentTask'
+        hoptrace.v1.PullAgentTasksRequest:
+            type: object
+            properties:
+                maxTasks:
+                    type: integer
+                    format: int32
         hoptrace.v1.Rack:
             type: object
             properties:
@@ -2962,6 +4456,61 @@ components:
                     type: string
                 reason:
                     type: string
+        hoptrace.v1.ReportAgentEventsRequest:
+            type: object
+            properties:
+                traps:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.AgentTrapEvent'
+                syslogs:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.AgentSyslogEvent'
+        hoptrace.v1.ReportAgentSnapshotsReply:
+            type: object
+            properties:
+                accepted:
+                    type: integer
+                    format: int32
+        hoptrace.v1.ReportAgentSnapshotsRequest:
+            type: object
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.AgentSnapshotItem'
+        hoptrace.v1.ReportAgentTaskResultRequest:
+            type: object
+            properties:
+                taskId:
+                    type: string
+                ok:
+                    type: boolean
+                output:
+                    type: string
+                error:
+                    type: string
+        hoptrace.v1.ReportRiskItem:
+            type: object
+            properties:
+                category:
+                    type: string
+                severity:
+                    type: string
+                target:
+                    type: string
+                detail:
+                    type: string
+                suggestion:
+                    type: string
+        hoptrace.v1.ResetUserPasswordRequest:
+            type: object
+            properties:
+                id:
+                    type: string
+                newPassword:
+                    type: string
         hoptrace.v1.ResolveAlertRequest:
             type: object
             properties:
@@ -2971,6 +4520,30 @@ components:
             type: object
             properties:
                 id:
+                    type: string
+        hoptrace.v1.RotateAgentTokenRequest:
+            type: object
+            properties:
+                id:
+                    type: string
+        hoptrace.v1.RouteEntry:
+            type: object
+            properties:
+                destCidr:
+                    type: string
+                nextHop:
+                    type: string
+                ifIndex:
+                    type: integer
+                    format: int32
+                ifName:
+                    type: string
+                protocol:
+                    type: string
+                metric:
+                    type: integer
+                    format: int32
+                vrf:
                     type: string
         hoptrace.v1.RunBackupRequest:
             type: object
@@ -2996,6 +4569,19 @@ components:
                     type: array
                     items:
                         type: string
+                smtpHost:
+                    type: string
+                smtpPort:
+                    type: integer
+                    format: int32
+                smtpUser:
+                    type: string
+                smtpPassword:
+                    type: string
+                smtpFrom:
+                    type: string
+                smtpTo:
+                    type: string
         hoptrace.v1.SaveCredentialRequest:
             type: object
             properties:
@@ -3029,6 +4615,49 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/hoptrace.v1.DeviceBoard'
+        hoptrace.v1.SaveIpBindingRequest:
+            type: object
+            properties:
+                id:
+                    type: string
+                ip:
+                    type: string
+                mac:
+                    type: string
+                deviceId:
+                    type: string
+                ifIndex:
+                    type: integer
+                    format: int32
+                ifName:
+                    type: string
+                site:
+                    type: string
+                owner:
+                    type: string
+                remark:
+                    type: string
+                autoBlock:
+                    type: boolean
+        hoptrace.v1.SaveIpReservationRequest:
+            type: object
+            properties:
+                id:
+                    type: string
+                cidr:
+                    type: string
+                ip:
+                    type: string
+                kind:
+                    type: string
+                hostname:
+                    type: string
+                mac:
+                    type: string
+                owner:
+                    type: string
+                remark:
+                    type: string
         hoptrace.v1.SaveLayoutRequest:
             type: object
             properties:
@@ -3036,6 +4665,49 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/hoptrace.v1.NodePosition'
+                site:
+                    type: string
+        hoptrace.v1.SaveMaintenanceWindowRequest:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                site:
+                    type: string
+                deviceIds:
+                    type: array
+                    items:
+                        type: string
+                startsAt:
+                    type: string
+                endsAt:
+                    type: string
+                reason:
+                    type: string
+        hoptrace.v1.SaveSubnetRequest:
+            type: object
+            properties:
+                id:
+                    type: string
+                cidr:
+                    type: string
+                name:
+                    type: string
+                vlan:
+                    type: integer
+                    format: int32
+                site:
+                    type: string
+                gateway:
+                    type: string
+                dhcpStart:
+                    type: string
+                dhcpEnd:
+                    type: string
+                description:
+                    type: string
         hoptrace.v1.SaveWriteCredentialRequest:
             type: object
             properties:
@@ -3053,6 +4725,38 @@ components:
                     type: integer
                     format: int32
                 nacWebhookUrl:
+                    type: string
+                privateKey:
+                    type: string
+                enablePassword:
+                    type: string
+                snmpCredentialId:
+                    type: string
+        hoptrace.v1.ScanSubnetReply:
+            type: object
+            properties:
+                cidr:
+                    type: string
+                probed:
+                    type: integer
+                    format: int32
+                alive:
+                    type: integer
+                    format: int32
+                aliveIps:
+                    type: array
+                    items:
+                        type: string
+                newlySeenIps:
+                    type: array
+                    items:
+                        type: string
+                scannedAt:
+                    type: string
+        hoptrace.v1.ScanSubnetRequest:
+            type: object
+            properties:
+                cidr:
                     type: string
         hoptrace.v1.Site:
             type: object
@@ -3086,6 +4790,10 @@ components:
                     format: int32
                 createdAt:
                     type: string
+                agentId:
+                    type: string
+                agentName:
+                    type: string
         hoptrace.v1.StartDiscoveryRequest:
             type: object
             properties:
@@ -3107,6 +4815,8 @@ components:
                     type: integer
                     format: int32
                 site:
+                    type: string
+                agentId:
                     type: string
         hoptrace.v1.SubnetDetail:
             type: object
@@ -3139,6 +4849,28 @@ components:
                     format: int32
                 gatewayDevice:
                     type: string
+                id:
+                    type: string
+                name:
+                    type: string
+                vlan:
+                    type: integer
+                    format: int32
+                site:
+                    type: string
+                gateway:
+                    type: string
+                dhcpStart:
+                    type: string
+                dhcpEnd:
+                    type: string
+                description:
+                    type: string
+                managed:
+                    type: boolean
+                reservedHosts:
+                    type: integer
+                    format: int32
         hoptrace.v1.SyslogEntry:
             type: object
             properties:
@@ -3204,6 +4936,14 @@ components:
                 utilizationPct:
                     type: number
                     format: double
+                manual:
+                    type: boolean
+                rawId:
+                    type: string
+                stpState:
+                    type: string
+                note:
+                    type: string
         hoptrace.v1.TopoNode:
             type: object
             properties:
@@ -3253,6 +4993,40 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/hoptrace.v1.TopoLink'
+        hoptrace.v1.TopologyDiffItem:
+            type: object
+            properties:
+                change:
+                    type: string
+                targetType:
+                    type: string
+                key:
+                    type: string
+                name:
+                    type: string
+                before:
+                    type: string
+                after:
+                    type: string
+        hoptrace.v1.TopologySnapshot:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                site:
+                    type: string
+                nodeCount:
+                    type: integer
+                    format: int32
+                linkCount:
+                    type: integer
+                    format: int32
+                createdBy:
+                    type: string
+                createdAt:
+                    type: string
         hoptrace.v1.TracePathReply:
             type: object
             properties:
@@ -3272,6 +5046,21 @@ components:
                     type: array
                     items:
                         type: string
+        hoptrace.v1.UpdateAgentRequest:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                site:
+                    type: string
+                description:
+                    type: string
+                enabled:
+                    type: boolean
+                enabledSpecified:
+                    type: boolean
         hoptrace.v1.UpdateDeviceRequest:
             type: object
             properties:
@@ -3287,6 +5076,14 @@ components:
                     type: string
                 location:
                     type: string
+                writeCredentialId:
+                    type: string
+                writeCredentialSpecified:
+                    type: boolean
+                agentId:
+                    type: string
+                agentSpecified:
+                    type: boolean
         hoptrace.v1.UpdateEndpointRequest:
             type: object
             properties:
@@ -3404,6 +5201,25 @@ components:
                         type: string
                 description:
                     type: string
+                agentId:
+                    type: string
+                agentSpecified:
+                    type: boolean
+        hoptrace.v1.UpdateUserRequest:
+            type: object
+            properties:
+                id:
+                    type: string
+                displayName:
+                    type: string
+                role:
+                    type: string
+                allowedSites:
+                    type: array
+                    items:
+                        type: string
+                allowedSitesSpecified:
+                    type: boolean
         hoptrace.v1.User:
             type: object
             properties:
@@ -3416,6 +5232,71 @@ components:
                 role:
                     type: string
                 createdAt:
+                    type: string
+                allowedSites:
+                    type: array
+                    items:
+                        type: string
+                authSource:
+                    type: string
+        hoptrace.v1.VrrpGroup:
+            type: object
+            properties:
+                vrid:
+                    type: integer
+                    format: int32
+                ifIndex:
+                    type: integer
+                    format: int32
+                ifName:
+                    type: string
+                state:
+                    type: string
+                virtualIp:
+                    type: string
+                priority:
+                    type: integer
+                    format: int32
+        hoptrace.v1.WirelessAP:
+            type: object
+            properties:
+                id:
+                    type: string
+                acDeviceId:
+                    type: string
+                acName:
+                    type: string
+                name:
+                    type: string
+                mac:
+                    type: string
+                ip:
+                    type: string
+                model:
+                    type: string
+                serial:
+                    type: string
+                status:
+                    type: string
+                clientCount:
+                    type: integer
+                    format: int32
+                channel2g:
+                    type: integer
+                    format: int32
+                channel5g:
+                    type: integer
+                    format: int32
+                utilPct:
+                    type: integer
+                    format: int32
+                groupName:
+                    type: string
+                site:
+                    type: string
+                uptimeSeconds:
+                    type: string
+                lastSeen:
                     type: string
         hoptrace.v1.WriteCredential:
             type: object
@@ -3437,7 +5318,15 @@ components:
                     type: string
                 createdAt:
                     type: string
+                hasPrivateKey:
+                    type: boolean
+                hasEnablePassword:
+                    type: boolean
+                snmpCredentialId:
+                    type: string
 tags:
+    - name: AgentService
+      description: AgentService 分布式远程采集器管理与 gRPC 控制/数据通道
     - name: AlertService
       description: AlertService 实时告警中心、Webhook 通知渠道与 Syslog 日志查询
     - name: AuthService
@@ -3462,6 +5351,8 @@ tags:
       description: OfficeService 办公区工位区域、独立小房间与 3D 办公布线管理
     - name: RackService
       description: RackService 机柜与设备上架/3D 视图管理
+    - name: ReportService
+      description: ReportService 一键网络健康巡检报告
     - name: SiteService
       description: SiteService 机房/办公区管理
     - name: TopologyService

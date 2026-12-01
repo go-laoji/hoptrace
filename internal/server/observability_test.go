@@ -32,6 +32,14 @@ func (f *fakeSysRepo) RuntimeStats(context.Context) (biz.RuntimeStats, error) {
 	}, nil
 }
 
+func (f *fakeSysRepo) PruneHistory(context.Context, biz.PruneOptions) (int64, error) {
+	return 0, nil
+}
+
+func (f *fakeSysRepo) LatestScheduledBackupAt(context.Context) (time.Time, error) {
+	return time.Time{}, nil
+}
+
 func TestObservabilityHandlersAndSPABypass(t *testing.T) {
 	sys := &fakeSysRepo{}
 	tel := biz.NewTelemetry(nil, sys)

@@ -88,16 +88,32 @@ func (r *siteRepo) fillStats(ctx context.Context, sites []*biz.Site) {
 	}
 
 	epCount := map[string]int{}
-	var allEps []struct {
-		DeviceID uint
-		Site     string
+	// 1) 显式指定了 site 的终端按 SQL GROUP BY 聚合,避免全表扫描
+	var explicitRows []struct {
+		Site string
+		Cnt  int
 	}
-	_ = r.data.db.WithContext(ctx).Model(&EndpointPO{}).Select("device_id, site").Scan(&allEps).Error
-	for _, ep := range allEps {
-		if strings.TrimSpace(ep.Site) != "" {
-			epCount[ep.Site]++
-		} else if sn, ok := devSite[ep.DeviceID]; ok {
-			epCount[sn]++
+	_ = r.data.db.WithContext(ctx).Model(&EndpointPO{}).
+		Select("site, count(*) as cnt").
+		Where("site IN ?", names).
+		Group("site").Scan(&explicitRows).Error
+	for _, row := range explicitRows {
+		epCount[row.Site] += row.Cnt
+	}
+	// 2) 未显式指定 site 的终端按其接入设备归属站点聚合
+	if len(devIDs) > 0 {
+		var inheritedRows []struct {
+			DeviceID uint
+			Cnt      int
+		}
+		_ = r.data.db.WithContext(ctx).Model(&EndpointPO{}).
+			Select("device_id, count(*) as cnt").
+			Where("(site = '' OR site IS NULL) AND device_id IN ?", devIDs).
+			Group("device_id").Scan(&inheritedRows).Error
+		for _, row := range inheritedRows {
+			if sn, ok := devSite[row.DeviceID]; ok {
+				epCount[sn] += row.Cnt
+			}
 		}
 	}
 

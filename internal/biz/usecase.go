@@ -185,11 +185,32 @@ func (uc *DeviceUsecase) pollAfterSave(ctx context.Context, id uint) (*Device, e
 	return uc.repo.Get(ctx, id)
 }
 
-// Update 更新名称/凭据/角色/站点。role 为空表示恢复自动判定。
-func (uc *DeviceUsecase) Update(ctx context.Context, id uint, name string, credentialID uint, role, site, location string) (*Device, error) {
+// DeviceUpdatePatch 设备可编辑字段补丁。
+type DeviceUpdatePatch struct {
+	Name                     string
+	CredentialID             uint
+	Role                     string
+	Site                     string
+	Location                 string
+	WriteCredentialID        uint
+	WriteCredentialSpecified bool
+	AgentID                  uint
+	AgentSpecified           bool
+}
+
+// Update 更新名称/凭据/角色/站点/写凭据/远程 Agent。role 为空表示恢复自动判定。
+func (uc *DeviceUsecase) Update(ctx context.Context, id uint, name string, credentialID uint, role, site, location string, opts ...DeviceUpdatePatch) (*Device, error) {
 	d, err := uc.repo.Get(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+	if err := CheckSiteAccess(ctx, d.Site); err != nil {
+		return nil, err
+	}
+	if site != "" {
+		if err := CheckSiteAccess(ctx, site); err != nil {
+			return nil, err
+		}
 	}
 	if name != "" {
 		d.Name = name
@@ -205,6 +226,15 @@ func (uc *DeviceUsecase) Update(ctx context.Context, id uint, name string, crede
 		d.Role, d.RoleManual = role, true
 	} else {
 		d.RoleManual = false
+	}
+	if len(opts) > 0 {
+		p := opts[0]
+		if p.WriteCredentialSpecified {
+			d.WriteCredentialID = p.WriteCredentialID
+		}
+		if p.AgentSpecified {
+			d.AgentID = p.AgentID
+		}
 	}
 	if err := uc.repo.Update(ctx, d); err != nil {
 		return nil, err
@@ -245,6 +275,35 @@ func (uc *DeviceUsecase) InterfaceMetrics(ctx context.Context, deviceID uint, if
 		limit = 30
 	}
 	return uc.repo.ListInterfaceMetrics(ctx, deviceID, ifIndex, limit)
+}
+
+func (uc *DeviceUsecase) DeviceMetrics(ctx context.Context, deviceID uint, limit int) ([]DeviceMetricPoint, error) {
+	if _, err := uc.Get(ctx, deviceID); err != nil {
+		return nil, err
+	}
+	if limit <= 0 {
+		limit = 60
+	}
+	return uc.repo.ListDeviceMetrics(ctx, deviceID, limit)
+}
+
+func (uc *DeviceUsecase) DeviceRoutes(ctx context.Context, deviceID uint) (*Device, []RouteEntry, []VrrpGroup, error) {
+	d, err := uc.Get(ctx, deviceID)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	routes, vrrps, err := uc.repo.ListDeviceRoutes(ctx, deviceID)
+	return d, routes, vrrps, err
+}
+
+func (uc *DeviceUsecase) WirelessAPs(ctx context.Context, f WirelessAPFilter) ([]*WirelessAP, error) {
+	if allowed, restricted := AllowedSitesFromContext(ctx); restricted {
+		if f.Site != "" && !SiteAllowed(ctx, f.Site) {
+			return []*WirelessAP{}, nil
+		}
+		f.AllowedSites = allowed
+	}
+	return uc.repo.ListWirelessAPs(ctx, f)
 }
 
 // SaveBoards 保存设备的背板/板卡端口布局配置。
@@ -381,6 +440,16 @@ func applySnapshot(d *Device, s *Snapshot) {
 	d.Serial, d.StackMembers, d.ChassisMAC = s.Serial, s.StackMembers, s.ChassisMAC
 	d.IPs = s.IPs
 	d.CPUUsage, d.MemUsage, d.Temperature = s.CPU, s.Mem, s.Temp
+	d.PoeBudgetW, d.PoeUsedW = s.PoeBudgetW, s.PoeUsedW
+	if s.HARole != "" {
+		d.HARole = s.HARole
+	} else if d.HARole == "" {
+		d.HARole = "standalone"
+	}
+	d.HAGroup = s.HAGroup
+	if s.PingRttMs > 0 || s.PingLossPct > 0 {
+		d.PingRttMs, d.PingLossPct = s.PingRttMs, s.PingLossPct
+	}
 	d.UptimeSecs = s.Sys.UptimeSecs
 	d.ArpCount = len(s.Arp)
 	if d.Location == "" {

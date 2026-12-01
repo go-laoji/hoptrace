@@ -85,7 +85,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, collector *conf.Colle
 	systemRepo := data.NewSystemRepo(dataData)
 	telemetry := biz.NewTelemetry(collector, systemRepo)
 	httpServer := server.NewHTTPServer(confServer, authUsecase, eventBus, telemetry, deviceService, credentialService, discoveryService, topologyService, endpointService, dashboardService, authService, controlService, alertService, ipamService, backupService, siteService, rackService, officeService)
-	poller := server.NewPoller(collector, pollUsecase, jobRepo, deviceRepo, backupUsecase, telemetry)
+	poller := server.NewPoller(collector, confData, pollUsecase, jobRepo, deviceRepo, backupUsecase, systemRepo, telemetry)
 	trapServer := server.NewTrapServer(collector, deviceRepo, credentialRepo, pollUsecase)
 	syslogServer := server.NewSyslogServer(collector, deviceRepo, alertUsecase)
 	app := newApp(logger, grpcServer, httpServer, poller, trapServer, syslogServer)
