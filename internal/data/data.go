@@ -38,6 +38,8 @@ var ProviderSet = wire.NewSet(
 	NewRackRepo,
 	NewOfficeRepo,
 	NewAgentRepo,
+	NewIpamRepo,
+	NewReportRepo,
 	NewCollector,
 	NewControlExecutorWithCreds,
 )
@@ -151,6 +153,11 @@ func NewData(c *conf.Data, sec *conf.Security) (*Data, func(), error) {
 			&OfficeSeatPO{},
 			&AgentPO{},
 			&AgentTaskPO{},
+			&ManagedSubnetPO{},
+			&IPReservationPO{},
+			&IPBindingPO{},
+			&IPHistoryPO{},
+			&InspectionReportPO{},
 		); err != nil {
 			return nil, nil, err
 		}

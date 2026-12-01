@@ -165,7 +165,7 @@ func TestEndToEndDiscoveryWithHuaweiSim(t *testing.T) {
 		t.Fatalf("SaveLayout: %v", err)
 	}
 
-	ipamUC := biz.NewIpamUsecase(devRepo, epRepo)
+	ipamUC := biz.NewIpamUsecase(NewIpamRepo(d), devRepo, epRepo, biz.Options{Simulate: true})
 	subnets, err := ipamUC.ListSubnets(ctx)
 	if err != nil || len(subnets) == 0 {
 		t.Fatalf("ListSubnets: err=%v subnets=%+v", err, subnets)

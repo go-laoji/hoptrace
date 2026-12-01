@@ -27,6 +27,7 @@ var ProviderSet = wire.NewSet(
 	NewRackUsecase,
 	NewOfficeUsecase,
 	NewAgentUsecase,
+	NewReportUsecase,
 )
 
 func NewControlUsecaseWithSecurity(repo ControlRepo, devices DeviceRepo, endpoints EndpointRepo, exec ControlExecutor, sec *conf.Security) *ControlUsecase {
@@ -49,5 +50,6 @@ func NewOptions(c *conf.Collector) Options {
 		OfflineMissRounds:   int(c.GetOfflineMissRounds()),
 		MoveConfirmRounds:   int(c.GetMoveConfirmRounds()),
 		DisablePoller:       c.GetDisablePoller(),
+		Simulate:            c.GetSimulate(),
 	}.withDefaults()
 }

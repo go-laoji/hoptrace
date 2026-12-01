@@ -18,6 +18,7 @@ type Options struct {
 	OfflineMissRounds  int
 	MoveConfirmRounds  int
 	DisablePoller      bool
+	Simulate           bool
 }
 
 func (o Options) withDefaults() Options {
