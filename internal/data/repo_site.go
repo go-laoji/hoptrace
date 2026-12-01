@@ -22,6 +22,7 @@ type SitePO struct {
 	Contact     string     `gorm:"size:120"`
 	CIDRs       StringList `gorm:"column:cidrs;type:text"`
 	Description string     `gorm:"size:500"`
+	AgentID     uint       `gorm:"index"`
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }
@@ -38,6 +39,7 @@ func siteToPO(s *biz.Site) *SitePO {
 		Contact:     s.Contact,
 		CIDRs:       StringList(s.CIDRs),
 		Description: s.Description,
+		AgentID:     s.AgentID,
 		CreatedAt:   s.CreatedAt,
 	}
 }
@@ -52,6 +54,7 @@ func siteToBiz(p *SitePO) *biz.Site {
 		Contact:     p.Contact,
 		CIDRs:       []string(p.CIDRs),
 		Description: p.Description,
+		AgentID:     p.AgentID,
 		CreatedAt:   p.CreatedAt,
 	}
 }
@@ -121,6 +124,22 @@ func (r *siteRepo) fillStats(ctx context.Context, sites []*biz.Site) {
 		s.DeviceCount = devCount[s.Name]
 		s.OnlineDeviceCount = onlineCount[s.Name]
 		s.EndpointCount = epCount[s.Name]
+	}
+	if r.data.db.Migrator().HasTable("agents") {
+		var agRows []struct {
+			ID   uint
+			Name string
+		}
+		_ = r.data.db.WithContext(ctx).Table("agents").Select("id, name").Scan(&agRows).Error
+		agMap := make(map[uint]string, len(agRows))
+		for _, a := range agRows {
+			agMap[a.ID] = a.Name
+		}
+		for _, s := range sites {
+			if s.AgentID > 0 {
+				s.AgentName = agMap[s.AgentID]
+			}
+		}
 	}
 }
 

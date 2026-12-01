@@ -352,11 +352,16 @@ type PollUsecase struct {
 	endpoints *EndpointUsecase
 	alerts    *AlertUsecase
 	bus       *EventBus
+	agentDisp *AgentUsecase
 	opts      Options
 
 	mu       sync.Mutex
 	inflight map[uint]struct{}
 	refresh  sync.Mutex
+}
+
+func (uc *PollUsecase) SetAgentDispatcher(a *AgentUsecase) {
+	uc.agentDisp = a
 }
 
 func NewPollUsecase(devices DeviceRepo, creds CredentialRepo, c Collector, topo *TopologyUsecase, eps *EndpointUsecase, alerts *AlertUsecase, bus *EventBus, opts Options) *PollUsecase {
@@ -397,6 +402,12 @@ func (uc *PollUsecase) PollDevice(ctx context.Context, id uint) error {
 	}
 	if !d.Managed {
 		return ErrDeviceInvalidArgument
+	}
+	// 若设备(或所属站点)绑定了启用的远程 hoptrace-agent, 将采集任务分发到对应 Agent 队列
+	if uc.agentDisp != nil {
+		if dispatched, err := uc.agentDisp.EnqueueDevicePoll(ctx, d); dispatched {
+			return err
+		}
 	}
 	cred, err := uc.creds.Get(ctx, d.CredentialID)
 	if err != nil {

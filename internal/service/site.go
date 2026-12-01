@@ -50,6 +50,7 @@ func (s *SiteService) CreateSite(ctx context.Context, req *v1.CreateSiteRequest)
 		Contact:     req.GetContact(),
 		CIDRs:       req.GetCidrs(),
 		Description: req.GetDescription(),
+		AgentID:     uint(req.GetAgentId()),
 	})
 	if err != nil {
 		return nil, err
@@ -59,14 +60,16 @@ func (s *SiteService) CreateSite(ctx context.Context, req *v1.CreateSiteRequest)
 
 func (s *SiteService) UpdateSite(ctx context.Context, req *v1.UpdateSiteRequest) (*v1.Site, error) {
 	it, err := s.uc.Update(ctx, &biz.Site{
-		ID:          uint(req.GetId()),
-		Name:        req.GetName(),
-		Code:        req.GetCode(),
-		Type:        req.GetType(),
-		Address:     req.GetAddress(),
-		Contact:     req.GetContact(),
-		CIDRs:       req.GetCidrs(),
-		Description: req.GetDescription(),
+		ID:             uint(req.GetId()),
+		Name:           req.GetName(),
+		Code:           req.GetCode(),
+		Type:           req.GetType(),
+		Address:        req.GetAddress(),
+		Contact:        req.GetContact(),
+		CIDRs:          req.GetCidrs(),
+		Description:    req.GetDescription(),
+		AgentID:        uint(req.GetAgentId()),
+		AgentSpecified: req.GetAgentSpecified(),
 	})
 	if err != nil {
 		return nil, err
@@ -108,5 +111,7 @@ func toProtoSite(it *biz.Site) *v1.Site {
 		OnlineDeviceCount: int32(it.OnlineDeviceCount),
 		EndpointCount:     int32(it.EndpointCount),
 		CreatedAt:         it.CreatedAt.Unix(),
+		AgentId:           int64(it.AgentID),
+		AgentName:         it.AgentName,
 	}
 }

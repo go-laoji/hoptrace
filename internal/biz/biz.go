@@ -26,6 +26,7 @@ var ProviderSet = wire.NewSet(
 	NewSiteUsecase,
 	NewRackUsecase,
 	NewOfficeUsecase,
+	NewAgentUsecase,
 )
 
 func NewControlUsecaseWithSecurity(repo ControlRepo, devices DeviceRepo, endpoints EndpointRepo, exec ControlExecutor, sec *conf.Security) *ControlUsecase {

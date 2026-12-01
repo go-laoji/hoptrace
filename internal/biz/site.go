@@ -27,6 +27,9 @@ type Site struct {
 	DeviceCount       int
 	OnlineDeviceCount int
 	EndpointCount     int
+	AgentID           uint
+	AgentName         string
+	AgentSpecified    bool
 	CreatedAt         time.Time
 }
 
@@ -150,6 +153,9 @@ func (uc *SiteUsecase) Update(ctx context.Context, s *Site) (*Site, error) {
 	cur.Contact = strings.TrimSpace(s.Contact)
 	cur.Description = strings.TrimSpace(s.Description)
 	cur.CIDRs = cleanCIDRs(s.CIDRs)
+	if s.AgentSpecified {
+		cur.AgentID = s.AgentID
+	}
 	return uc.repo.Update(ctx, cur, oldName)
 }
 

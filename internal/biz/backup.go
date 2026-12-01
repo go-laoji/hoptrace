@@ -54,14 +54,19 @@ type ConfigFetcher interface {
 
 // BackupUsecase 配置备份与版本 Diff。
 type BackupUsecase struct {
-	repo    BackupRepo
-	devices DeviceRepo
-	ctrl    ControlRepo
-	fetcher ConfigFetcher
+	repo      BackupRepo
+	devices   DeviceRepo
+	ctrl      ControlRepo
+	fetcher   ConfigFetcher
+	agentDisp *AgentUsecase
 }
 
 func NewBackupUsecase(repo BackupRepo, devices DeviceRepo, ctrl ControlRepo, fetcher ConfigFetcher) *BackupUsecase {
 	return &BackupUsecase{repo: repo, devices: devices, ctrl: ctrl, fetcher: fetcher}
+}
+
+func (uc *BackupUsecase) SetAgentDispatcher(a *AgentUsecase) {
+	uc.agentDisp = a
 }
 
 func (uc *BackupUsecase) List(ctx context.Context, deviceID uint, page, size int) ([]*ConfigBackup, int64, error) {
@@ -80,6 +85,20 @@ func (uc *BackupUsecase) Run(ctx context.Context, deviceID uint, trigger string)
 	}
 	if trigger == "" {
 		trigger = "manual"
+	}
+	if uc.agentDisp != nil {
+		if task, err := uc.agentDisp.EnqueueBackup(ctx, dev); task != nil || err != nil {
+			if err != nil {
+				return nil, err
+			}
+			return &ConfigBackup{
+				DeviceID:   dev.ID,
+				DeviceName: dev.Name,
+				Trigger:    trigger,
+				Status:     "queued",
+				CreatedAt:  time.Now(),
+			}, nil
+		}
 	}
 	var cred *WriteCredential
 	if dev.WriteCredentialID > 0 {

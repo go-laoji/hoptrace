@@ -132,12 +132,17 @@ type ControlUsecase struct {
 	devices            DeviceRepo
 	endpoints          EndpointRepo
 	exec               ControlExecutor
+	agentDisp          *AgentUsecase
 	ForbidSelfApproval bool
 	BlockPrivateHook   bool
 }
 
 func NewControlUsecase(repo ControlRepo, devices DeviceRepo, endpoints EndpointRepo, exec ControlExecutor) *ControlUsecase {
 	return &ControlUsecase{repo: repo, devices: devices, endpoints: endpoints, exec: exec}
+}
+
+func (uc *ControlUsecase) SetAgentDispatcher(a *AgentUsecase) {
+	uc.agentDisp = a
 }
 
 func (uc *ControlUsecase) ListActions(ctx context.Context, f ControlFilter, page, size int) ([]*ControlAction, int64, error) {
@@ -375,6 +380,16 @@ func (uc *ControlUsecase) Execute(ctx context.Context, id uint) (*ControlAction,
 	dev, err := uc.devices.Get(ctx, act.DeviceID)
 	if err != nil {
 		return nil, err
+	}
+	if uc.agentDisp != nil {
+		if task, err := uc.agentDisp.EnqueueControl(ctx, dev, act, act.DryRunPreview); task != nil || err != nil {
+			if err != nil {
+				return nil, err
+			}
+			act.ResultLog = "dispatched to remote agent, task #" + strconv.Itoa(int(task.ID))
+			_ = uc.repo.UpdateAction(ctx, act)
+			return act, nil
+		}
 	}
 	cred := uc.pickWriteCredential(ctx, dev, act.Protocol)
 	out, execErr := uc.exec.Execute(ctx, dev, cred, act.DryRunPreview, act.Protocol)
