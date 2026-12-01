@@ -29,6 +29,7 @@ message StartDiscoveryRequest {
   bool expand_neighbors = 4; // 通过 LLDP 邻居继续扩散
   int32 max_devices = 5; // 最大发现数量,0 使用默认
   string site = 6;
+  int64 agent_id = 7;
 }
 
 message DiscoveryJob {

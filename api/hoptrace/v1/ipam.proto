@@ -18,6 +18,48 @@ service IpamService {
   rpc ListAnomalies(google.protobuf.Empty) returns (ListAnomaliesReply) {
     option (google.api.http) = {get: "/api/v1/ipam/anomalies"};
   }
+  rpc SaveSubnet(SaveSubnetRequest) returns (SubnetSummary) {
+    option (google.api.http) = {
+      post: "/api/v1/ipam/subnets"
+      body: "*"
+    };
+  }
+  rpc DeleteSubnet(DeleteSubnetRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/api/v1/ipam/subnets/{id}"};
+  }
+  rpc ListIpReservations(ListIpReservationsRequest) returns (ListIpReservationsReply) {
+    option (google.api.http) = {get: "/api/v1/ipam/reservations"};
+  }
+  rpc SaveIpReservation(SaveIpReservationRequest) returns (IpReservation) {
+    option (google.api.http) = {
+      post: "/api/v1/ipam/reservations"
+      body: "*"
+    };
+  }
+  rpc DeleteIpReservation(DeleteIpReservationRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/api/v1/ipam/reservations/{id}"};
+  }
+  rpc ListIpBindings(ListIpBindingsRequest) returns (ListIpBindingsReply) {
+    option (google.api.http) = {get: "/api/v1/ipam/bindings"};
+  }
+  rpc SaveIpBinding(SaveIpBindingRequest) returns (IpBinding) {
+    option (google.api.http) = {
+      post: "/api/v1/ipam/bindings"
+      body: "*"
+    };
+  }
+  rpc DeleteIpBinding(DeleteIpBindingRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/api/v1/ipam/bindings/{id}"};
+  }
+  rpc GetIpHistory(GetIpHistoryRequest) returns (GetIpHistoryReply) {
+    option (google.api.http) = {get: "/api/v1/ipam/history"};
+  }
+  rpc ScanSubnet(ScanSubnetRequest) returns (ScanSubnetReply) {
+    option (google.api.http) = {
+      post: "/api/v1/ipam/subnets/scan"
+      body: "*"
+    };
+  }
 }
 
 message SubnetSummary {
@@ -28,6 +70,16 @@ message SubnetSummary {
   double usage_pct = 5;
   int32 conflict_count = 6;
   string gateway_device = 7;
+  int64 id = 8;
+  string name = 9;
+  int32 vlan = 10;
+  string site = 11;
+  string gateway = 12;
+  string dhcp_start = 13;
+  string dhcp_end = 14;
+  string description = 15;
+  bool managed = 16;
+  int32 reserved_hosts = 17;
 }
 
 message ListSubnetsReply {
@@ -48,6 +100,11 @@ message IpLease {
   string endpoint_name = 7;
   string device_name = 8;
   string if_name = 9;
+  bool reserved = 10;
+  string reservation_kind = 11; // gateway / vip / static / printer / dhcp
+  string reservation_note = 12;
+  bool ping_alive = 13;
+  string compliance = 14; // "" / compliant / violated
 }
 
 message SubnetDetail {
@@ -68,4 +125,122 @@ message NetworkAnomaly {
 
 message ListAnomaliesReply {
   repeated NetworkAnomaly items = 1;
+}
+
+message SaveSubnetRequest {
+  int64 id = 1;
+  string cidr = 2;
+  string name = 3;
+  int32 vlan = 4;
+  string site = 5;
+  string gateway = 6;
+  string dhcp_start = 7;
+  string dhcp_end = 8;
+  string description = 9;
+}
+
+message DeleteSubnetRequest {
+  int64 id = 1;
+}
+
+message IpReservation {
+  int64 id = 1;
+  string cidr = 2;
+  string ip = 3;
+  string kind = 4; // gateway / vip / static / printer / reserved
+  string hostname = 5;
+  string mac = 6;
+  string owner = 7;
+  string remark = 8;
+  int64 created_at = 9;
+}
+
+message ListIpReservationsRequest {
+  string cidr = 1;
+}
+message ListIpReservationsReply {
+  repeated IpReservation items = 1;
+}
+message SaveIpReservationRequest {
+  int64 id = 1;
+  string cidr = 2;
+  string ip = 3;
+  string kind = 4;
+  string hostname = 5;
+  string mac = 6;
+  string owner = 7;
+  string remark = 8;
+}
+message DeleteIpReservationRequest {
+  int64 id = 1;
+}
+
+message IpBinding {
+  int64 id = 1;
+  string ip = 2;
+  string mac = 3;
+  int64 device_id = 4;
+  string device_name = 5;
+  int32 if_index = 6;
+  string if_name = 7;
+  string site = 8;
+  string owner = 9;
+  string remark = 10;
+  bool auto_block = 11;
+  string status = 12; // compliant / violated / offline
+  string violation_detail = 13;
+  int64 created_at = 14;
+}
+message ListIpBindingsRequest {
+  string site = 1;
+  string status = 2;
+  string keyword = 3;
+}
+message ListIpBindingsReply {
+  repeated IpBinding items = 1;
+}
+message SaveIpBindingRequest {
+  int64 id = 1;
+  string ip = 2;
+  string mac = 3;
+  int64 device_id = 4;
+  int32 if_index = 5;
+  string if_name = 6;
+  string site = 7;
+  string owner = 8;
+  string remark = 9;
+  bool auto_block = 10;
+}
+message DeleteIpBindingRequest {
+  int64 id = 1;
+}
+
+message IpHistoryEntry {
+  int64 id = 1;
+  string ip = 2;
+  string mac = 3;
+  string endpoint_name = 4;
+  int64 device_id = 5;
+  string device_name = 6;
+  string if_name = 7;
+  int64 first_seen = 8;
+  int64 last_seen = 9;
+}
+message GetIpHistoryRequest {
+  string ip = 1;
+}
+message GetIpHistoryReply {
+  repeated IpHistoryEntry items = 1;
+}
+
+message ScanSubnetRequest {
+  string cidr = 1;
+}
+message ScanSubnetReply {
+  string cidr = 1;
+  int32 probed = 2;
+  int32 alive = 3;
+  repeated string alive_ips = 4;
+  repeated string newly_seen_ips = 5;
+  int64 scanned_at = 6;
 }

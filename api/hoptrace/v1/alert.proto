@@ -45,11 +45,23 @@ service AlertService {
   rpc ListSyslogs(ListSyslogsRequest) returns (ListSyslogsReply) {
     option (google.api.http) = {get: "/api/v1/syslogs"};
   }
+  rpc ListMaintenanceWindows(google.protobuf.Empty) returns (ListMaintenanceWindowsReply) {
+    option (google.api.http) = {get: "/api/v1/alerts/maintenance-windows"};
+  }
+  rpc SaveMaintenanceWindow(SaveMaintenanceWindowRequest) returns (MaintenanceWindow) {
+    option (google.api.http) = {
+      post: "/api/v1/alerts/maintenance-windows"
+      body: "*"
+    };
+  }
+  rpc DeleteMaintenanceWindow(DeleteMaintenanceWindowRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/api/v1/alerts/maintenance-windows/{id}"};
+  }
 }
 
 message Alert {
   int64 id = 1;
-  // device_offline / link_down / new_endpoint / endpoint_moved / ip_conflict / suspect_hub / syslog_security
+  // device_offline / link_down / new_endpoint / endpoint_moved / ip_conflict / suspect_hub / syslog_security / optical_low_power / binding_violation
   string kind = 2;
   string severity = 3; // critical / warning / info
   string title = 4;
@@ -61,6 +73,10 @@ message Alert {
   string acked_by = 10;
   int64 created_at = 11;
   int64 updated_at = 12;
+  bool suppressed = 13;
+  string suppressed_by = 14;
+  int64 resolved_at = 15;
+  string site = 16;
 }
 
 message ListAlertsRequest {
@@ -69,6 +85,8 @@ message ListAlertsRequest {
   string kind = 3;
   int32 page = 4;
   int32 page_size = 5;
+  bool include_suppressed = 6;
+  string site = 7;
 }
 
 message ListAlertsReply {
@@ -87,13 +105,20 @@ message ResolveAlertRequest {
 message AlertChannel {
   int64 id = 1;
   string name = 2;
-  // wecom / dingtalk / feishu / webhook
+  // wecom / dingtalk / feishu / webhook / smtp
   string kind = 3;
   string webhook_url = 4;
   string secret = 5;
   bool enabled = 6;
   repeated string kinds = 7; // 订阅的告警类型，为空表示全部
   int64 created_at = 8;
+  bool has_secret = 9;
+  string smtp_host = 10;
+  int32 smtp_port = 11;
+  string smtp_user = 12;
+  string smtp_from = 13;
+  string smtp_to = 14;
+  bool has_smtp_password = 15;
 }
 
 message SaveChannelRequest {
@@ -104,6 +129,12 @@ message SaveChannelRequest {
   string secret = 5;
   bool enabled = 6;
   repeated string kinds = 7;
+  string smtp_host = 8;
+  int32 smtp_port = 9;
+  string smtp_user = 10;
+  string smtp_password = 11;
+  string smtp_from = 12;
+  string smtp_to = 13;
 }
 
 message ListChannelsReply {
@@ -146,4 +177,35 @@ message ListSyslogsRequest {
 message ListSyslogsReply {
   repeated SyslogEntry items = 1;
   int64 total = 2;
+}
+
+message MaintenanceWindow {
+  int64 id = 1;
+  string name = 2;
+  string site = 3; // 为空表示全站通用或仅按 device_ids 匹配
+  repeated int64 device_ids = 4;
+  int64 starts_at = 5;
+  int64 ends_at = 6;
+  string reason = 7;
+  string created_by = 8;
+  bool active = 9;
+  int64 created_at = 10;
+}
+
+message SaveMaintenanceWindowRequest {
+  int64 id = 1;
+  string name = 2;
+  string site = 3;
+  repeated int64 device_ids = 4;
+  int64 starts_at = 5;
+  int64 ends_at = 6;
+  string reason = 7;
+}
+
+message ListMaintenanceWindowsReply {
+  repeated MaintenanceWindow items = 1;
+}
+
+message DeleteMaintenanceWindowRequest {
+  int64 id = 1;
 }

@@ -27,6 +27,10 @@ message Server {
   GRPC grpc = 2;
   // 前端静态资源目录(web/dist),为空则不托管
   string static_dir = 3;
+  // 允许跨域的 Origin 列表,为空默认 ["*"]
+  repeated string cors_origins = 4;
+  // 日志格式: text(默认) / json
+  string log_format = 5;
 }
 
 message Data {
@@ -39,6 +43,14 @@ message Data {
     bool debug = 3;
     // 启动时 AutoMigrate;生产环境建议改为独立评审的迁移步骤
     bool auto_migrate = 4;
+    // 连接池参数(PostgreSQL 生产推荐显式配置)
+    int32 max_open_conns = 5;
+    int32 max_idle_conns = 6;
+    google.protobuf.Duration conn_max_lifetime = 7;
+    // 历史事件/Syslog/告警/审计日志默认保留天数(默认 30 天)
+    int32 retention_days = 8;
+    // 时序指标(端口/设备)默认保留天数(默认 7 天)
+    int32 metric_retention_days = 9;
   }
   Database database = 1;
 }
@@ -71,9 +83,34 @@ message Collector {
   string syslog_addr = 13;
   // 设备配置自动备份周期(默认 86400s); 0 关闭自动备份
   google.protobuf.Duration backup_interval = 14;
+  // 是否仅接收已纳管设备 IP 发送的 Syslog
+  bool syslog_managed_only = 15;
+  // 每台设备最多保留的历史备份份数(默认 30)
+  int32 max_backups_per_device = 16;
+  // 单设备 SNMP 请求限速(每秒最多 Walk/Get 批次数, 0 使用默认值)
+  int32 device_qps = 17;
+  // 是否在轮询时采集 ICMP Ping 延迟与丢包率
+  bool disable_ping = 18;
+  // 可选指标推送地址(JSON/RemoteWrite Webhook)
+  string remote_write_url = 19;
 }
 
 message Security {
+  message OIDC {
+    bool enabled = 1;
+    string provider_name = 2;
+    string issuer_url = 3;
+    string auth_url = 4;
+    string token_url = 5;
+    string userinfo_url = 6;
+    string client_id = 7;
+    string client_secret = 8;
+    string redirect_url = 9;
+    repeated string scopes = 10;
+    string default_role = 11;
+    // 开发/演示联调模式(无需外部 IdP 即可体验完整授权码回调闭环)
+    bool mock_mode = 12;
+  }
   // 凭据加密主密钥,生产环境请通过环境变量注入,勿提交到仓库
   string secret_key = 1;
   // 是否开启登录鉴权与 RBAC(默认 false 方便内网快速体验,生产建议 true)
@@ -85,4 +122,12 @@ message Security {
   // 首次启动且用户表为空时自动创建的管理员账号与初始密码
   string init_admin_user = 5;
   string init_admin_password = 6;
+  // 登录防暴力破解限流(每分钟单账号/IP 最大失败次数, 默认 10)
+  int32 login_rate_limit = 7;
+  // 是否禁止申请人自审批自己的管控工单(生产高安全环境可设为 true)
+  bool forbid_self_approval = 8;
+  // 是否禁止 Webhook 回调访问 RFC1918 私网地址(云元数据与回环地址默认拦截)
+  bool block_private_webhook = 9;
+  // 企业统一身份认证(OIDC SSO)
+  OIDC oidc = 10;
 }

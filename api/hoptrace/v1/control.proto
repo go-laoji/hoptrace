@@ -127,12 +127,15 @@ message RollbackControlActionRequest {
 message WriteCredential {
   int64 id = 1;
   string name = 2;
-  string protocol = 3; // netconf / ssh
+  string protocol = 3; // netconf / ssh / snmp
   string username = 4;
   int32 port = 5;
   bool has_password = 6;
   string nac_webhook_url = 7; // 可选: 准入联动回调地址(iMaster NCE / RADIUS)
   int64 created_at = 8;
+  bool has_private_key = 9;
+  bool has_enable_password = 10;
+  int64 snmp_credential_id = 11;
 }
 
 message SaveWriteCredentialRequest {
@@ -143,6 +146,9 @@ message SaveWriteCredentialRequest {
   string password = 5;
   int32 port = 6;
   string nac_webhook_url = 7;
+  string private_key = 8;
+  string enable_password = 9;
+  int64 snmp_credential_id = 10;
 }
 
 message ListWriteCredentialsReply {

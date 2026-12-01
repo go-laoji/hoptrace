@@ -51,6 +51,8 @@ message Site {
   int32 online_device_count = 10;
   int32 endpoint_count = 11;
   int64 created_at = 12;
+  int64 agent_id = 13;
+  string agent_name = 14;
 }
 
 message ListSitesRequest {
@@ -74,6 +76,7 @@ message CreateSiteRequest {
   string contact = 5;
   repeated string cidrs = 6;
   string description = 7;
+  int64 agent_id = 8;
 }
 
 message UpdateSiteRequest {
@@ -85,6 +88,8 @@ message UpdateSiteRequest {
   string contact = 6;
   repeated string cidrs = 7;
   string description = 8;
+  int64 agent_id = 9;
+  bool agent_specified = 10;
 }
 
 message DeleteSiteRequest {

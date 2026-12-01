@@ -1,0 +1,86 @@
+syntax = "proto3";
+
+package hoptrace.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+import "hoptrace/v1/dashboard.proto";
+
+option go_package = "hoptrace/api/hoptrace/v1;v1";
+
+// ReportService 一键网络健康巡检报告
+service ReportService {
+  rpc ListReports(ListReportsRequest) returns (ListReportsReply) {
+    option (google.api.http) = {get: "/api/v1/reports"};
+  }
+  rpc GenerateReport(GenerateReportRequest) returns (InspectionReport) {
+    option (google.api.http) = {
+      post: "/api/v1/reports/generate"
+      body: "*"
+    };
+  }
+  rpc GetReport(GetReportRequest) returns (InspectionReport) {
+    option (google.api.http) = {get: "/api/v1/reports/{id}"};
+  }
+  rpc DeleteReport(DeleteReportRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/api/v1/reports/{id}"};
+  }
+}
+
+message ReportRiskItem {
+  string category = 1; // spof / optical / poe / ipam / alert / backup
+  string severity = 2; // critical / warning / info
+  string target = 3;
+  string detail = 4;
+  string suggestion = 5;
+}
+
+message InspectionReport {
+  int64 id = 1;
+  string title = 2;
+  string site = 3;
+  string period = 4; // instant / daily / weekly / monthly
+  int32 health_score = 5; // 0-100
+  string summary = 6;
+  int64 devices_total = 7;
+  int64 devices_online = 8;
+  int64 devices_offline = 9;
+  int64 endpoints_total = 10;
+  int64 endpoints_online = 11;
+  int64 open_alerts = 12;
+  int64 critical_alerts = 13;
+  int64 ip_conflicts = 14;
+  int64 binding_violations = 15;
+  int64 optical_warnings = 16;
+  int64 backup_changes_7d = 17;
+  repeated ReportRiskItem risks = 18;
+  repeated HotInterface top_interfaces = 19;
+  string content_markdown = 20;
+  string created_by = 21;
+  int64 created_at = 22;
+}
+
+message ListReportsRequest {
+  string site = 1;
+  int32 page = 2;
+  int32 page_size = 3;
+}
+
+message ListReportsReply {
+  repeated InspectionReport items = 1;
+  int64 total = 2;
+}
+
+message GenerateReportRequest {
+  string title = 1;
+  string site = 2;
+  string period = 3;
+}
+
+message GetReportRequest {
+  int64 id = 1;
+}
+
+message DeleteReportRequest {
+  int64 id = 1;
+}

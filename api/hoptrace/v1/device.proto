@@ -48,6 +48,15 @@ service DeviceService {
       body: "*"
     };
   }
+  rpc ListDeviceMetrics(ListDeviceMetricsRequest) returns (ListDeviceMetricsReply) {
+    option (google.api.http) = {get: "/api/v1/devices/{device_id}/metrics"};
+  }
+  rpc ListDeviceRoutes(ListDeviceRoutesRequest) returns (ListDeviceRoutesReply) {
+    option (google.api.http) = {get: "/api/v1/devices/{device_id}/routes"};
+  }
+  rpc ListWirelessAPs(ListWirelessAPsRequest) returns (ListWirelessAPsReply) {
+    option (google.api.http) = {get: "/api/v1/wireless-aps"};
+  }
 }
 
 message DeviceBoard {
@@ -104,6 +113,15 @@ message Device {
   int32 rack_u_height = 34;
   string rack_side = 35; // front / rear
   repeated DeviceBoard boards = 36;
+  int64 write_credential_id = 37;
+  int64 agent_id = 38;
+  string agent_name = 39;
+  int32 poe_budget_w = 40;
+  int32 poe_used_w = 41;
+  string ha_role = 42; // standalone / master / backup
+  string ha_group = 43;
+  double ping_rtt_ms = 44;
+  double ping_loss_pct = 45;
 }
 
 message ListDevicesRequest {
@@ -115,6 +133,7 @@ message ListDevicesRequest {
   int32 page_size = 6;
   string site = 7;
   int64 rack_id = 8;
+  int64 agent_id = 9;
 }
 message ListDevicesReply {
   repeated Device items = 1;
@@ -130,6 +149,8 @@ message CreateDeviceRequest {
   int64 credential_id = 4;
   string site = 5;
   string location = 6;
+  int64 write_credential_id = 7;
+  int64 agent_id = 8;
 }
 message UpdateDeviceRequest {
   int64 id = 1;
@@ -138,6 +159,10 @@ message UpdateDeviceRequest {
   string role = 4; // 为空则恢复自动判定
   string site = 5;
   string location = 6;
+  int64 write_credential_id = 7;
+  bool write_credential_specified = 8;
+  int64 agent_id = 9;
+  bool agent_specified = 10;
 }
 message DeleteDeviceRequest {
   int64 id = 1;
@@ -166,6 +191,18 @@ message Interface {
   double utilization_pct = 17;
   int64 in_errors = 18;
   int64 out_errors = 19;
+  string stp_state = 20; // forwarding / blocking / discarding / learning / disabled
+  string poe_status = 21; // delivering / searching / disabled / fault
+  double poe_power_w = 22;
+  bool optical_present = 23;
+  double optical_rx_dbm = 24;
+  double optical_tx_dbm = 25;
+  double optical_temp_c = 26;
+  double optical_bias_ma = 27;
+  string optical_serial = 28;
+  string optical_model = 29;
+  int32 pvid = 30;
+  string port_mode = 31; // access / trunk / hybrid / routed
 }
 message ListInterfacesRequest {
   int64 device_id = 1;
@@ -188,4 +225,77 @@ message InterfaceMetricPoint {
 }
 message ListInterfaceMetricsReply {
   repeated InterfaceMetricPoint items = 1;
+}
+
+message ListDeviceMetricsRequest {
+  int64 device_id = 1;
+  int32 limit = 2;
+}
+message DeviceMetricPoint {
+  int64 at = 1;
+  int32 cpu_usage = 2;
+  int32 mem_usage = 3;
+  int32 temperature = 4;
+  double ping_rtt_ms = 5;
+  double ping_loss_pct = 6;
+  int32 poe_used_w = 7;
+}
+message ListDeviceMetricsReply {
+  repeated DeviceMetricPoint items = 1;
+}
+
+message RouteEntry {
+  string dest_cidr = 1;
+  string next_hop = 2;
+  int32 if_index = 3;
+  string if_name = 4;
+  string protocol = 5; // connected / static / ospf / bgp / vrrp
+  int32 metric = 6;
+  string vrf = 7;
+}
+message VrrpGroup {
+  int32 vrid = 1;
+  int32 if_index = 2;
+  string if_name = 3;
+  string state = 4; // master / backup / initialize
+  string virtual_ip = 5;
+  int32 priority = 6;
+}
+message ListDeviceRoutesRequest {
+  int64 device_id = 1;
+}
+message ListDeviceRoutesReply {
+  repeated RouteEntry routes = 1;
+  repeated VrrpGroup vrrp_groups = 2;
+  string ha_role = 3;
+  string ha_group = 4;
+}
+
+message WirelessAP {
+  int64 id = 1;
+  int64 ac_device_id = 2;
+  string ac_name = 3;
+  string name = 4;
+  string mac = 5;
+  string ip = 6;
+  string model = 7;
+  string serial = 8;
+  string status = 9; // online / offline / fault
+  int32 client_count = 10;
+  int32 channel_2g = 11;
+  int32 channel_5g = 12;
+  int32 util_pct = 13;
+  string group_name = 14;
+  string site = 15;
+  int64 uptime_seconds = 16;
+  int64 last_seen = 17;
+}
+message ListWirelessAPsRequest {
+  int64 ac_device_id = 1;
+  string site = 2;
+  string status = 3;
+  string keyword = 4;
+}
+message ListWirelessAPsReply {
+  repeated WirelessAP items = 1;
 }

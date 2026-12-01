@@ -36,6 +36,36 @@ service AuthService {
   rpc DeleteUser(DeleteUserRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {delete: "/api/v1/users/{id}"};
   }
+  rpc UpdateUser(UpdateUserRequest) returns (User) {
+    option (google.api.http) = {
+      put: "/api/v1/users/{id}"
+      body: "*"
+    };
+  }
+  rpc ResetUserPassword(ResetUserPasswordRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/api/v1/users/{id}/reset-password"
+      body: "*"
+    };
+  }
+  rpc IssueSSETicket(google.protobuf.Empty) returns (IssueSSETicketReply) {
+    option (google.api.http) = {
+      post: "/api/v1/auth/sse-ticket"
+      body: "*"
+    };
+  }
+  rpc ListAuditLogs(ListAuditLogsRequest) returns (ListAuditLogsReply) {
+    option (google.api.http) = {get: "/api/v1/audit-logs"};
+  }
+  rpc GetOIDCConfig(google.protobuf.Empty) returns (OIDCConfigReply) {
+    option (google.api.http) = {get: "/api/v1/auth/oidc/config"};
+  }
+  rpc OIDCCallback(OIDCCallbackRequest) returns (LoginReply) {
+    option (google.api.http) = {
+      post: "/api/v1/auth/oidc/callback"
+      body: "*"
+    };
+  }
 }
 
 message User {
@@ -44,6 +74,8 @@ message User {
   string display_name = 3;
   string role = 4; // admin / operator / viewer
   int64 created_at = 5;
+  repeated string allowed_sites = 6; // 为空表示不限制站点(全局可见)
+  string auth_source = 7; // local / oidc
 }
 
 message LoginRequest {
@@ -76,8 +108,69 @@ message CreateUserRequest {
   string password = 2;
   string display_name = 3;
   string role = 4;
+  repeated string allowed_sites = 5;
+}
+
+message UpdateUserRequest {
+  int64 id = 1;
+  string display_name = 2;
+  string role = 3;
+  repeated string allowed_sites = 4;
+  bool allowed_sites_specified = 5;
+}
+
+message ResetUserPasswordRequest {
+  int64 id = 1;
+  string new_password = 2;
 }
 
 message DeleteUserRequest {
   int64 id = 1;
+}
+
+message IssueSSETicketReply {
+  string ticket = 1;
+  int64 expires_at = 2;
+}
+
+message AuditLog {
+  int64 id = 1;
+  string username = 2;
+  string role = 3;
+  string action = 4;
+  string resource = 5;
+  string target_id = 6;
+  string detail = 7;
+  string client_ip = 8;
+  string status = 9; // ok / failed
+  int64 created_at = 10;
+}
+
+message ListAuditLogsRequest {
+  string username = 1;
+  string action = 2;
+  string resource = 3;
+  string keyword = 4;
+  int32 page = 5;
+  int32 page_size = 6;
+}
+
+message ListAuditLogsReply {
+  repeated AuditLog items = 1;
+  int64 total = 2;
+}
+
+message OIDCConfigReply {
+  bool enabled = 1;
+  string provider_name = 2;
+  string authorize_url = 3;
+  string state = 4;
+  bool mock_mode = 5;
+}
+
+message OIDCCallbackRequest {
+  string code = 1;
+  string state = 2;
+  string mock_username = 3;
+  string mock_display_name = 4;
 }
