@@ -9,6 +9,7 @@ import {
   ProFormTextArea,
   ProTable,
 } from '@ant-design/pro-components';
+import { useAccess } from '@umijs/max';
 import { Badge, Button, Descriptions, Drawer, Input, message, Modal, Popconfirm, Space, Table, Tabs, Tag, Timeline } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -18,6 +19,7 @@ import {
   type Endpoint,
   type EndpointDetail,
   type EndpointEvent,
+  fetchAllPages,
   getEndpointDetail,
   listEndpoints,
   listEvents,
@@ -28,7 +30,9 @@ import {
 import { downloadCsv, ENDPOINT_TYPE_META, EVENT_META, fmtUnix, STATUS_META, TRUST_META } from '../constants';
 
 const EndpointsPage: React.FC = () => {
+  const access = useAccess();
   const actionRef = useRef<ActionType>(null);
+  const lastFilterRef = useRef<Record<string, any>>({});
   const [sites, setSites] = useState<Site[]>([]);
   const [detail, setDetail] = useState<EndpointDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -202,35 +206,58 @@ const EndpointsPage: React.FC = () => {
         <a key="detail" onClick={() => openDetail(r.id)}>
           轨迹
         </a>,
-        <a key="edit" onClick={() => setEditing(r)}>
-          编辑
-        </a>,
-        <Popconfirm
-          key="block"
-          title={`为终端 ${r.mac} 发起黑洞 MAC 封禁审批单？`}
-          onConfirm={async () => {
-            await createControlAction({
-              action: 'block_endpoint',
-              endpointId: r.id,
-              protocol: 'ssh',
-              reason: `从终端台账发起封禁 (${r.ip || r.mac})`,
-            });
-            message.success('已提交封禁审批单，请前往「端口管控与审批」执行');
-          }}
-        >
-          <a style={{ color: '#fa8c16' }}>封禁</a>
-        </Popconfirm>,
-        <Popconfirm
-          key="del"
-          title="确认删除该终端记录？"
-          onConfirm={async () => {
-            await deleteEndpoint(r.id);
-            message.success('已删除');
-            actionRef.current?.reload();
-          }}
-        >
-          <a style={{ color: '#ff4d4f' }}>删除</a>
-        </Popconfirm>,
+        access.canWrite && (
+          <a key="edit" onClick={() => setEditing(r)}>
+            编辑
+          </a>
+        ),
+        access.canWrite &&
+          (r.trust === 'blocked' ? (
+            <Popconfirm
+              key="unblock"
+              title={`为终端 ${r.mac} 发起解除封禁 (Unblock) 审批单？`}
+              onConfirm={async () => {
+                await createControlAction({
+                  action: 'unblock',
+                  endpointId: r.id,
+                  protocol: 'ssh',
+                  reason: `从终端台账发起解除封禁 (${r.ip || r.mac})`,
+                });
+                message.success('已提交解除封禁审批单，请前往「管控与审批」执行');
+              }}
+            >
+              <a style={{ color: '#52c41a' }}>解封</a>
+            </Popconfirm>
+          ) : (
+            <Popconfirm
+              key="block"
+              title={`为终端 ${r.mac} 发起黑洞 MAC 封禁审批单？`}
+              onConfirm={async () => {
+                await createControlAction({
+                  action: 'block_endpoint',
+                  endpointId: r.id,
+                  protocol: 'ssh',
+                  reason: `从终端台账发起封禁 (${r.ip || r.mac})`,
+                });
+                message.success('已提交封禁审批单，请前往「端口管控与审批」执行');
+              }}
+            >
+              <a style={{ color: '#fa8c16' }}>封禁</a>
+            </Popconfirm>
+          )),
+        access.canWrite && (
+          <Popconfirm
+            key="del"
+            title="确认删除该终端记录？"
+            onConfirm={async () => {
+              await deleteEndpoint(r.id);
+              message.success('已删除');
+              actionRef.current?.reload();
+            }}
+          >
+            <a style={{ color: '#ff4d4f' }}>删除</a>
+          </Popconfirm>
+        ),
       ],
     },
   ];
@@ -266,11 +293,15 @@ const EndpointsPage: React.FC = () => {
                 rowKey="id"
                 columns={columns}
                 search={{ labelWidth: 'auto' }}
-                rowSelection={{
-                  selectedRowKeys: selectedRows.map((r) => r.id),
-                  onChange: (_, rows) => setSelectedRows(rows),
-                  preserveSelectedRowKeys: false,
-                }}
+                rowSelection={
+                  access.canWrite
+                    ? {
+                        selectedRowKeys: selectedRows.map((r) => r.id),
+                        onChange: (_, rows) => setSelectedRows(rows),
+                        preserveSelectedRowKeys: false,
+                      }
+                    : undefined
+                }
                 tableAlertOptionRender={({ selectedRows: rows, onCleanSelected }) => (
                   <Space size={12}>
                     <Button
@@ -301,22 +332,27 @@ const EndpointsPage: React.FC = () => {
                   </Space>
                 )}
                 toolBarRender={() => [
-                  <Button
-                    key="import"
-                    icon={<UploadOutlined />}
-                    onClick={() => setImportOpen(true)}
-                  >
-                    批量导入归属 CSV
-                  </Button>,
+                  access.canWrite && (
+                    <Button
+                      key="import"
+                      icon={<UploadOutlined />}
+                      onClick={() => setImportOpen(true)}
+                    >
+                      批量导入归属 CSV
+                    </Button>
+                  ),
                   <Button
                     key="export"
                     icon={<DownloadOutlined />}
                     onClick={async () => {
-                      const res = await listEndpoints({ page: 1, pageSize: 500 });
+                      const f = lastFilterRef.current;
+                      const all = await fetchAllPages((page, pageSize) =>
+                        listEndpoints({ ...f, page, pageSize }),
+                      );
                       downloadCsv(
                         `hoptrace-endpoints-${Date.now()}.csv`,
                         ['MAC', 'IP', '状态', '接入方式', '类型', '信任状态', '名称', '责任人', '接入设备', '端口/AP', 'VLAN', '厂商'],
-                        (res.items || []).map((e) => [
+                        all.map((e) => [
                           e.mac, e.ip, e.status, e.accessType || 'wired', e.type, e.trust,
                           e.name, e.owner, e.deviceName, e.apName || e.ifName, e.vlan, e.vendor,
                         ]),
@@ -327,7 +363,7 @@ const EndpointsPage: React.FC = () => {
                   </Button>,
                 ]}
                 request={async (params) => {
-                  const res = await listEndpoints({
+                  const f = {
                     keyword: params.keyword,
                     status: params.status,
                     trust: params.trust,
@@ -335,6 +371,10 @@ const EndpointsPage: React.FC = () => {
                     accessType: params.accessType,
                     rackable: params.rackable,
                     site: params.site,
+                  };
+                  lastFilterRef.current = f;
+                  const res = await listEndpoints({
+                    ...f,
                     page: params.current,
                     pageSize: params.pageSize,
                   });

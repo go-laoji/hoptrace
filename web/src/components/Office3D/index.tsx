@@ -528,6 +528,7 @@ export const Office3DViewer: React.FC<Office3DViewerProps> = ({
       : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
   }, [dragMode, spacePressed]);
 
+  // 仅在 sceneData 变化时重建 3D 场景图，选中与显隐改为就地更新
   useEffect(() => {
     const scene = sceneRef.current;
     if (!scene) return;
@@ -545,7 +546,18 @@ export const Office3DViewer: React.FC<Office3DViewerProps> = ({
     scene.add(built.root);
     builtRef.current = built;
     requestRenderRef.current();
-  }, [sceneData, selectedZoneId, selectedSeatKey, showLinks, showLabels]);
+  }, [sceneData]);
+
+  useEffect(() => {
+    if (!builtRef.current) return;
+    builtRef.current.applySelection({
+      selectedZoneId,
+      selectedSeatKey,
+      showLinks,
+      showLabels,
+    });
+    requestRenderRef.current();
+  }, [selectedZoneId, selectedSeatKey, showLinks, showLabels]);
 
   useEffect(() => {
     const built = builtRef.current;

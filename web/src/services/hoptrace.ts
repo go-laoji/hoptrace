@@ -143,6 +143,14 @@ export interface Device {
   rackUHeight?: number;
   rackSide?: string;
   boards?: DeviceBoard[];
+  writeCredentialId?: string;
+  agentId?: string;
+  poeBudgetW?: number;
+  poeUsedW?: number;
+  haRole?: string;
+  haGroup?: string;
+  pingRttMs?: number;
+  pingLossPct?: number;
 }
 
 export interface DeviceInterface {
@@ -165,6 +173,18 @@ export interface DeviceInterface {
   utilizationPct?: number;
   inErrors?: string;
   outErrors?: string;
+  stpState?: string;
+  poeStatus?: string;
+  poePowerW?: number;
+  opticalPresent?: boolean;
+  opticalRxDbm?: number;
+  opticalTxDbm?: number;
+  opticalTempC?: number;
+  opticalBiasMa?: number;
+  opticalSerial?: string;
+  opticalModel?: string;
+  pvid?: number;
+  portMode?: string;
 }
 
 export interface InterfaceMetricPoint {
@@ -235,6 +255,10 @@ export interface TopoLink {
   inBps?: string;
   outBps?: string;
   utilizationPct?: number;
+  manual?: boolean;
+  rawId?: string;
+  stpState?: string;
+  note?: string;
 }
 
 export interface TopologyData {
@@ -319,7 +343,15 @@ export const createDevice = (data: {
 
 export const updateDevice = (
   id: string,
-  data: { name?: string; credentialId?: string; role?: string; site?: string; location?: string },
+  data: {
+    name?: string;
+    credentialId?: string;
+    role?: string;
+    site?: string;
+    location?: string;
+    writeCredentialId?: string;
+    agentId?: string;
+  },
 ) => request<Device>(`/api/v1/devices/${id}`, { method: 'PUT', data });
 
 export const deleteDevice = (id: string) =>
@@ -412,8 +444,50 @@ export interface AuthUser {
   username: string;
   displayName: string;
   role: 'admin' | 'operator' | 'viewer';
+  allowedSites?: string[];
+  authSource?: string;
   createdAt: string;
 }
+
+export const logout = () =>
+  request('/api/v1/auth/logout', { method: 'POST', data: {}, skipErrorHandler: true });
+
+export const getOidcConfig = () =>
+  request<{ enabled: boolean; providerName: string; authUrl: string }>('/api/v1/auth/oidc/config', {
+    skipErrorHandler: true,
+  });
+
+export const updateUserRole = (id: string, data: { role: string; displayName?: string }) =>
+  request<AuthUser>(`/api/v1/users/${id}/role`, { method: 'PUT', data });
+
+export const resetUserPassword = (id: string, newPassword: string) =>
+  request(`/api/v1/users/${id}/reset-password`, { method: 'POST', data: { newPassword } });
+
+export const updateUserSites = (id: string, allowedSites: string[]) =>
+  request<AuthUser>(`/api/v1/users/${id}/sites`, { method: 'PUT', data: { allowedSites } });
+
+export interface AuditLogEntry {
+  id: string;
+  username: string;
+  role: string;
+  method: string;
+  path: string;
+  action: string;
+  resourceType: string;
+  resourceId: string;
+  clientIp: string;
+  statusCode: number;
+  detail: string;
+  createdAt: string;
+}
+
+export const listAuditLogs = (params: {
+  username?: string;
+  action?: string;
+  resourceType?: string;
+  page?: number;
+  pageSize?: number;
+}) => request<{ items: AuditLogEntry[]; total: string }>('/api/v1/audit/logs', { params });
 
 export const login = (data: { username: string; password: string }) =>
   request<{ token: string; expiresAt: string; user: AuthUser }>('/api/v1/auth/login', {
@@ -585,11 +659,13 @@ export interface TracePathReply {
 export const tracePath = (source: string, target = '') =>
   request<TracePathReply>('/api/v1/topology/trace', { params: { source, target } });
 
-export const saveTopologyLayout = (positions: { deviceId: string; x: number; y: number }[]) =>
-  request('/api/v1/topology/layout', { method: 'POST', data: { positions } });
+export const saveTopologyLayout = (
+  positions: { deviceId: string; x: number; y: number }[],
+  site = '',
+) => request('/api/v1/topology/layout', { method: 'POST', data: { positions, site } });
 
-export const resetTopologyLayout = () =>
-  request('/api/v1/topology/layout', { method: 'DELETE' });
+export const resetTopologyLayout = (site = '') =>
+  request('/api/v1/topology/layout', { method: 'DELETE', params: site ? { site } : undefined });
 
 export const listInterfaceMetrics = (deviceId: string, ifIndex: number, limit = 30) =>
   request<{ items: InterfaceMetricPoint[] }>(`/api/v1/devices/${deviceId}/interfaces/${ifIndex}/metrics`, {
@@ -624,6 +700,10 @@ export interface AlertItem {
   endpointId: string;
   status: string;
   ackedBy: string;
+  site?: string;
+  suppressed?: boolean;
+  suppressedBy?: string;
+  resolvedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -635,8 +715,37 @@ export interface AlertChannel {
   webhookUrl: string;
   enabled: boolean;
   kinds: string[];
+  hasSecret?: boolean;
+  smtpHost?: string;
+  smtpPort?: number;
+  smtpUsername?: string;
+  smtpFrom?: string;
+  smtpTo?: string[];
+  smtpTls?: boolean;
   createdAt: string;
 }
+
+export interface MaintenanceWindow {
+  id: string;
+  name: string;
+  site: string;
+  deviceIds: string[];
+  startAt: string;
+  endAt: string;
+  reason: string;
+  createdBy: string;
+  enabled: boolean;
+  createdAt: string;
+}
+
+export const listMaintenanceWindows = () =>
+  request<{ items: MaintenanceWindow[] }>('/api/v1/alerts/maintenance');
+
+export const saveMaintenanceWindow = (data: Record<string, any>) =>
+  request<MaintenanceWindow>('/api/v1/alerts/maintenance', { method: 'POST', data });
+
+export const deleteMaintenanceWindow = (id: string) =>
+  request(`/api/v1/alerts/maintenance/${id}`, { method: 'DELETE' });
 
 export interface SyslogEntry {
   id: string;
@@ -674,7 +783,17 @@ export const listSyslogs = (params: { keyword?: string; sourceIp?: string; maxSe
   request<{ items: SyslogEntry[]; total: string }>('/api/v1/syslogs', { params });
 
 export interface SubnetSummary {
+  id?: string;
   cidr: string;
+  name?: string;
+  vlan?: number;
+  site?: string;
+  gateway?: string;
+  dhcpStart?: string;
+  dhcpEnd?: string;
+  description?: string;
+  managed?: boolean;
+  reservedHosts?: number;
   totalHosts: number;
   usedHosts: number;
   freeHosts: number;
@@ -693,6 +812,11 @@ export interface IpLease {
   endpointName: string;
   deviceName: string;
   ifName: string;
+  reserved?: boolean;
+  reservationKind?: string;
+  reservationNote?: string;
+  pingAlive?: boolean;
+  compliance?: string;
 }
 
 export interface NetworkAnomaly {
@@ -1032,3 +1156,311 @@ export const clearOfficeSeat = (zoneId: string, row: number, col: number) =>
 
 export const getOfficeScene = (siteId: string) =>
   request<OfficeScene>('/api/v1/office-scene', { params: { siteId } });
+
+// ---------- M4: 设备时序/路由/VRRP/无线AP / 拓扑快照与手工链路 / IPAM 增强 / 远程 Agent / 巡检报告 ----------
+
+export interface DeviceMetricPoint {
+  at: string;
+  cpuUsage: number;
+  memUsage: number;
+  temperature: number;
+  pingRttMs: number;
+  pingLossPct: number;
+  poeUsedW: number;
+}
+
+export interface RouteEntry {
+  destCidr: string;
+  nextHop: string;
+  ifIndex: number;
+  ifName: string;
+  protocol: string;
+  metric: number;
+}
+
+export interface VrrpGroup {
+  vrid: number;
+  ifIndex: number;
+  ifName: string;
+  state: string;
+  virtualIp: string;
+  priority: number;
+}
+
+export interface WirelessAP {
+  id: string;
+  acDeviceId: string;
+  acName: string;
+  name: string;
+  mac: string;
+  ip: string;
+  model: string;
+  serial: string;
+  status: string;
+  clientCount: number;
+  channel2g: number;
+  channel5g: number;
+  utilPct: number;
+  groupName: string;
+  site: string;
+  uptimeSecs: string;
+  lastSeen: string;
+}
+
+export const listDeviceMetrics = (deviceId: string, limit = 60) =>
+  request<{ items: DeviceMetricPoint[] }>(`/api/v1/devices/${deviceId}/metrics`, { params: { limit } });
+
+export const listDeviceRoutes = (deviceId: string) =>
+  request<{ items: RouteEntry[] }>(`/api/v1/devices/${deviceId}/routes`);
+
+export const listDeviceVrrp = (deviceId: string) =>
+  request<{ items: VrrpGroup[] }>(`/api/v1/devices/${deviceId}/vrrp`);
+
+export const listWirelessAPs = (params?: { acDeviceId?: string; site?: string; status?: string; keyword?: string }) =>
+  request<{ items: WirelessAP[]; total: string }>('/api/v1/wireless/aps', { params });
+
+export const createManualLink = (data: {
+  aDeviceId: number | string;
+  aIfIndex?: number;
+  aIfName?: string;
+  bDeviceId: number | string;
+  bIfIndex?: number;
+  bIfName?: string;
+  kind?: string;
+  status?: string;
+  note?: string;
+}) =>
+  request<TopoLink>('/api/v1/topology/links', {
+    method: 'POST',
+    data: { ...data, aDeviceId: Number(data.aDeviceId), bDeviceId: Number(data.bDeviceId) },
+  });
+
+export const deleteManualLink = (id: string) =>
+  request(`/api/v1/topology/links/${id}`, { method: 'DELETE' });
+
+export interface TopologySnapshot {
+  id: string;
+  name: string;
+  site: string;
+  nodeCount: number;
+  linkCount: number;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface TopologyDiffItem {
+  change: 'added' | 'removed' | 'changed' | string;
+  targetType: 'node' | 'link' | string;
+  key: string;
+  name: string;
+  before: string;
+  after: string;
+}
+
+export interface TopologyDiffReply {
+  from: TopologySnapshot;
+  to: TopologySnapshot;
+  addedNodes: number;
+  removedNodes: number;
+  changedNodes: number;
+  addedLinks: number;
+  removedLinks: number;
+  changedLinks: number;
+  items: TopologyDiffItem[];
+}
+
+export const listTopologySnapshots = (params?: { site?: string; limit?: number }) =>
+  request<{ items: TopologySnapshot[] }>('/api/v1/topology/snapshots', { params });
+
+export const createTopologySnapshot = (data: { name?: string; site?: string }) =>
+  request<TopologySnapshot>('/api/v1/topology/snapshots', { method: 'POST', data });
+
+export const deleteTopologySnapshot = (id: string) =>
+  request(`/api/v1/topology/snapshots/${id}`, { method: 'DELETE' });
+
+export const diffTopologySnapshots = (params: { fromId: string; toId?: string; site?: string }) =>
+  request<TopologyDiffReply>('/api/v1/topology/snapshots/diff', { params });
+
+export interface IpReservation {
+  id: string;
+  cidr: string;
+  ip: string;
+  kind: string;
+  hostname: string;
+  mac: string;
+  owner: string;
+  remark: string;
+  createdAt: string;
+}
+
+export interface IpBinding {
+  id: string;
+  ip: string;
+  mac: string;
+  deviceId: string;
+  deviceName: string;
+  ifIndex: number;
+  ifName: string;
+  site: string;
+  owner: string;
+  remark: string;
+  autoBlock: boolean;
+  status: 'compliant' | 'violated' | 'offline' | string;
+  violationDetail: string;
+  createdAt: string;
+}
+
+export interface IpHistoryEntry {
+  id: string;
+  ip: string;
+  mac: string;
+  endpointName: string;
+  deviceId: string;
+  deviceName: string;
+  ifName: string;
+  firstSeen: string;
+  lastSeen: string;
+}
+
+export const saveSubnet = (data: Record<string, any>) =>
+  request<SubnetSummary>('/api/v1/ipam/subnets', { method: 'POST', data });
+
+export const deleteSubnet = (id: string) =>
+  request(`/api/v1/ipam/subnets/${id}`, { method: 'DELETE' });
+
+export const listIpReservations = (cidr = '') =>
+  request<{ items: IpReservation[] }>('/api/v1/ipam/reservations', { params: cidr ? { cidr } : undefined });
+
+export const saveIpReservation = (data: Record<string, any>) =>
+  request<IpReservation>('/api/v1/ipam/reservations', { method: 'POST', data });
+
+export const deleteIpReservation = (id: string) =>
+  request(`/api/v1/ipam/reservations/${id}`, { method: 'DELETE' });
+
+export const listIpBindings = (params?: { site?: string; status?: string; keyword?: string }) =>
+  request<{ items: IpBinding[] }>('/api/v1/ipam/bindings', { params });
+
+export const saveIpBinding = (data: Record<string, any>) =>
+  request<IpBinding>('/api/v1/ipam/bindings', { method: 'POST', data });
+
+export const deleteIpBinding = (id: string) =>
+  request(`/api/v1/ipam/bindings/${id}`, { method: 'DELETE' });
+
+export const getIpHistory = (ip: string) =>
+  request<{ items: IpHistoryEntry[] }>('/api/v1/ipam/history', { params: { ip } });
+
+export const scanSubnet = (cidr: string) =>
+  request<{ cidr: string; probed: number; alive: number; aliveIps: string[]; newlySeenIps: string[]; scannedAt: string }>(
+    '/api/v1/ipam/subnets/scan',
+    { method: 'POST', data: { cidr } },
+  );
+
+export interface AgentItem {
+  id: string;
+  name: string;
+  site: string;
+  tokenPrefix: string;
+  status: 'online' | 'offline' | 'disabled' | string;
+  version: string;
+  hostname: string;
+  ip: string;
+  description: string;
+  deviceCount: number;
+  lastHeartbeatAt: string;
+  createdAt: string;
+}
+
+export interface AgentTaskItem {
+  id: string;
+  agentId: string;
+  agentName: string;
+  kind: string;
+  deviceId: string;
+  deviceIp: string;
+  status: string;
+  error: string;
+  createdAt: string;
+  startedAt: string;
+  finishedAt: string;
+}
+
+export const listAgents = (params?: { site?: string; status?: string }) =>
+  request<{ items: AgentItem[] }>('/api/v1/agents', { params });
+
+export const createAgent = (data: { name: string; site?: string; description?: string }) =>
+  request<{ agent: AgentItem; token: string }>('/api/v1/agents', { method: 'POST', data });
+
+export const updateAgent = (id: string, data: { name: string; site?: string; description?: string; enabled?: boolean }) =>
+  request<AgentItem>(`/api/v1/agents/${id}`, { method: 'PUT', data });
+
+export const deleteAgent = (id: string) =>
+  request(`/api/v1/agents/${id}`, { method: 'DELETE' });
+
+export const rotateAgentToken = (id: string) =>
+  request<{ agent: AgentItem; token: string }>(`/api/v1/agents/${id}/rotate-token`, { method: 'POST', data: {} });
+
+export const listAgentTasks = (params?: { agentId?: string; status?: string; limit?: number }) =>
+  request<{ items: AgentTaskItem[] }>('/api/v1/agents/tasks', { params });
+
+export interface ReportRiskItem {
+  category: string;
+  severity: string;
+  target: string;
+  detail: string;
+  suggestion: string;
+}
+
+export interface InspectionReport {
+  id: string;
+  title: string;
+  site: string;
+  period: string;
+  healthScore: number;
+  summary: string;
+  devicesTotal: string;
+  devicesOnline: string;
+  devicesOffline: string;
+  endpointsTotal: string;
+  endpointsOnline: string;
+  openAlerts: string;
+  criticalAlerts: string;
+  ipConflicts: string;
+  bindingViolations: string;
+  opticalWarnings: string;
+  backupChanges7d: string;
+  risks: ReportRiskItem[];
+  topInterfaces: HotInterface[];
+  contentMarkdown: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export const listReports = (params?: { site?: string; page?: number; pageSize?: number }) =>
+  request<{ items: InspectionReport[]; total: string }>('/api/v1/reports', { params });
+
+export const generateReport = (data: { title?: string; site?: string; period?: string }) =>
+  request<InspectionReport>('/api/v1/reports/generate', { method: 'POST', data });
+
+export const getReport = (id: string) => request<InspectionReport>(`/api/v1/reports/${id}`);
+
+export const deleteReport = (id: string) =>
+  request(`/api/v1/reports/${id}`, { method: 'DELETE' });
+
+/** 通用全量分页拉取助手，消除前端 pageSize: 500 硬编码截断。 */
+export async function fetchAllPages<T>(
+  fetcher: (page: number, pageSize: number) => Promise<{ items?: T[]; total?: string | number }>,
+  pageSize = 200,
+  maxPages = 50,
+): Promise<T[]> {
+  const all: T[] = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const res = await fetcher(page, pageSize);
+    const chunk = res.items || [];
+    all.push(...chunk);
+    const total = Number(res.total || 0);
+    if (chunk.length < pageSize || (total > 0 && all.length >= total)) {
+      break;
+    }
+  }
+  return all;
+}

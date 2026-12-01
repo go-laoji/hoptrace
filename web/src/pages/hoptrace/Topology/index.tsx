@@ -2,13 +2,17 @@ import {
   ApartmentOutlined,
   CameraOutlined,
   CompassOutlined,
+  DeleteOutlined,
   ExpandOutlined,
+  HistoryOutlined,
+  LinkOutlined,
   ReloadOutlined,
   SaveOutlined,
   SyncOutlined,
 } from '@ant-design/icons';
 import { Graph } from '@antv/g6';
 import { PageContainer, ProCard } from '@ant-design/pro-components';
+import { useAccess } from '@umijs/max';
 import {
   Alert,
   Badge,
@@ -16,20 +20,29 @@ import {
   Descriptions,
   Drawer,
   Empty,
+  Form,
   Input,
   message,
   Modal,
+  Popconfirm,
   Segmented,
   Select,
   Space,
   Steps,
   Switch,
+  Table,
   Tag,
 } from 'antd';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  createManualLink,
+  createTopologySnapshot,
+  deleteManualLink,
+  deleteTopologySnapshot,
+  diffTopologySnapshots,
   getTopology,
   listSites,
+  listTopologySnapshots,
   rebuildTopology,
   resetTopologyLayout,
   saveTopologyLayout,
@@ -37,11 +50,13 @@ import {
   subscribeLiveEvents,
   type TopoLink,
   type TopologyData,
+  type TopologyDiffReply,
+  type TopologySnapshot,
   type TopoNode,
   tracePath,
   type TracePathReply,
 } from '@/services/hoptrace';
-import { ENDPOINT_TYPE_META, fmtBps, ROLE_META, STATUS_META } from '../constants';
+import { ENDPOINT_TYPE_META, fmtBps, fmtUnix, ROLE_META, STATUS_META } from '../constants';
 
 const ROLE_THEME: Record<string, { border: string; bg: string; badge: string }> = {
   firewall: { border: '#fa541c', bg: '#fff2e8', badge: '防火墙' },
@@ -191,17 +206,38 @@ const TopologyPage: React.FC = () => {
     fetchTopology();
   }, [fetchTopology]);
 
-  // 订阅后端 SSE：收到 Trap 增量采集或轮询更新时自动刷新拓扑
+  const access = useAccess();
+  const sseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [manualLinkOpen, setManualLinkOpen] = useState(false);
+  const [manualLinkForm] = Form.useForm();
+  const [snapOpen, setSnapOpen] = useState(false);
+  const [snapshots, setSnapshots] = useState<TopologySnapshot[]>([]);
+  const [snapName, setSnapName] = useState('');
+  const [diffResult, setDiffResult] = useState<TopologyDiffReply | null>(null);
+
+  const loadSnapshots = useCallback(async () => {
+    const res = await listTopologySnapshots({ site: selectedSite || undefined, limit: 50 });
+    setSnapshots(res.items || []);
+  }, [selectedSite]);
+
+  // 订阅后端 SSE：1500ms 防抖合并突发事件，避免频繁销毁重建画布丢失视口状态
   useEffect(() => {
-    return subscribeLiveEvents(
+    const unsub = subscribeLiveEvents(
       (ev) => {
         if (ev.source === 'trap' && ev.message) {
           message.info(ev.message);
         }
-        fetchTopology();
+        if (sseTimerRef.current) clearTimeout(sseTimerRef.current);
+        sseTimerRef.current = setTimeout(() => {
+          fetchTopology();
+        }, 1500);
       },
       setSseConnected,
     );
+    return () => {
+      unsub();
+      if (sseTimerRef.current) clearTimeout(sseTimerRef.current);
+    };
   }, [fetchTopology]);
 
   // 渲染 AntV G6 v5 拓扑图
@@ -227,11 +263,17 @@ const TopologyPage: React.FC = () => {
     const traceNodeSet = new Set(traceResult?.found ? traceResult.nodeIds || [] : []);
     const traceLinkSet = new Set(traceResult?.found ? traceResult.linkIds || [] : []);
     const hasEndpoints = visibleNodes.some((n) => n.kind === 'endpoint');
-    const hasSavedLayout =
-      useSavedLayout &&
-      !hasEndpoints &&
-      visibleNodes.filter((n) => n.kind === 'device').length > 0 &&
-      visibleNodes.filter((n) => n.kind === 'device').every((n) => n.hasPos);
+    const visibleDevs = visibleNodes.filter((n) => n.kind === 'device');
+    const savedDevs = visibleDevs.filter((n) => n.hasPos);
+    // 支持部分新发现节点与已保存坐标混合增量布局：只要有已保存节点即保留其坐标，新节点自动排布在右侧/下方
+    const hasSavedLayout = useSavedLayout && !hasEndpoints && savedDevs.length > 0;
+    let maxSavedY = 0;
+    let minSavedX = 120;
+    if (hasSavedLayout) {
+      minSavedX = Math.min(...savedDevs.map((d) => d.posX || 0));
+      maxSavedY = Math.max(...savedDevs.map((d) => d.posY || 0));
+    }
+    let newNodeIdx = 0;
 
     const g6Nodes = visibleNodes.map((n) => {
       const isEp = n.kind === 'endpoint';
@@ -266,12 +308,21 @@ const TopologyPage: React.FC = () => {
       const theme = ROLE_THEME[n.role] || ROLE_THEME.unknown;
       const offline = n.status === 'offline';
       const label = n.ip ? `${n.name}\n${n.ip}` : n.name;
+      let posStyle: { x?: number; y?: number } = {};
+      if (hasSavedLayout) {
+        if (n.hasPos) {
+          posStyle = { x: n.posX, y: n.posY };
+        } else {
+          posStyle = { x: minSavedX + (newNodeIdx % 5) * 210, y: maxSavedY + 130 + Math.floor(newNodeIdx / 5) * 110 };
+          newNodeIdx++;
+        }
+      }
       return {
         id: n.id,
         type: 'rect',
         data: { ...n },
         style: {
-          ...(hasSavedLayout && n.hasPos ? { x: n.posX, y: n.posY } : {}),
+          ...posStyle,
           size: [152, 54],
           radius: 10,
           fill: inTrace ? '#fff7e6' : n.managed ? '#ffffff' : '#fafafa',
@@ -309,6 +360,8 @@ const TopologyPage: React.FC = () => {
       const isLag = (l.members || []).length > 1;
       const isAccess = l.kind === 'access';
       const isDown = l.status === 'down';
+      const isStpBlocked = l.stpState === 'blocking' || l.stpState === 'discarding';
+      const isManual = !!l.manual;
       const isOfflineAccess = isAccess && l.status === 'stale';
       const inTrace = traceLinkSet.has(l.id);
       const util = l.utilizationPct || 0;
@@ -316,15 +369,19 @@ const TopologyPage: React.FC = () => {
         ? '#fa8c16'
         : isDown || util >= 90
           ? '#ff4d4f'
-          : util >= 70
-            ? '#fa8c16'
-            : isOfflineAccess
-              ? '#bfbfbf'
-              : isAccess
-                ? '#95de64'
-                : isLag
-                  ? '#722ed1'
-                  : '#91caff';
+          : isStpBlocked
+            ? '#fa541c'
+            : util >= 70
+              ? '#fa8c16'
+              : isOfflineAccess
+                ? '#bfbfbf'
+                : isAccess
+                  ? '#95de64'
+                  : isManual
+                    ? '#13c2c2'
+                    : isLag
+                      ? '#722ed1'
+                      : '#91caff';
       return {
         id: l.id,
         source: l.source,
@@ -334,8 +391,10 @@ const TopologyPage: React.FC = () => {
         style: {
           stroke,
           lineWidth: inTrace ? 4 : isLag ? 3 : isAccess ? 1.5 : 2,
-          lineDash: isAccess ? [4, 4] : undefined,
-          labelText: '',
+          lineDash: isStpBlocked ? [6, 4] : isAccess ? [4, 4] : isManual ? [8, 3] : undefined,
+          labelText: isStpBlocked ? 'STP阻塞' : isManual && l.note ? l.note : '',
+          labelFontSize: 10,
+          labelFill: isStpBlocked ? '#fa541c' : '#08979c',
           cursor: 'pointer',
         },
       };
@@ -559,14 +618,14 @@ const TopologyPage: React.FC = () => {
       }
     }
     if (positions.length === 0) return;
-    await saveTopologyLayout(positions);
+    await saveTopologyLayout(positions, selectedSite);
     setUseSavedLayout(true);
-    message.success(`已保存 ${positions.length} 个节点的自定义位置`);
+    message.success(`已保存 ${positions.length} 个节点的${selectedSite ? `「${selectedSite}」` : ''}自定义位置`);
     fetchTopology();
   };
 
   const handleResetLayout = async () => {
-    await resetTopologyLayout();
+    await resetTopologyLayout(selectedSite);
     setUseSavedLayout(false);
     message.success('已重置为自动布局');
     fetchTopology();
@@ -636,7 +695,7 @@ const TopologyPage: React.FC = () => {
   };
 
   const deviceNodes = topo.nodes.filter((n) => n.kind === 'device');
-  const dbHasSavedLayout = deviceNodes.length > 0 && deviceNodes.every((n) => n.hasPos);
+  const dbHasSavedLayout = deviceNodes.length > 0 && deviceNodes.some((n) => n.hasPos);
   const showingSavedLayout =
     useSavedLayout && dbHasSavedLayout && !includeAllEndpoints && expandedDeviceIds.length === 0;
 
@@ -683,6 +742,30 @@ const TopologyPage: React.FC = () => {
         <Button key="trace" icon={<CompassOutlined />} onClick={() => setTraceOpen(true)}>
           路径追踪
         </Button>,
+        access.canWrite && (
+          <Button
+            key="manual-link"
+            icon={<LinkOutlined />}
+            onClick={() => {
+              manualLinkForm.resetFields();
+              manualLinkForm.setFieldsValue({ kind: 'manual', status: 'up' });
+              setManualLinkOpen(true);
+            }}
+          >
+            手工连线
+          </Button>
+        ),
+        <Button
+          key="snapshots"
+          icon={<HistoryOutlined />}
+          onClick={() => {
+            setSnapOpen(true);
+            setDiffResult(null);
+            loadSnapshots();
+          }}
+        >
+          快照对比
+        </Button>,
         <Segmented
           key="layout"
           value={showingSavedLayout ? 'saved' : layoutType}
@@ -706,12 +789,16 @@ const TopologyPage: React.FC = () => {
           <span style={{ fontSize: 12 }}>全部终端</span>
           <Switch size="small" checked={includeAllEndpoints} onChange={setIncludeAllEndpoints} />
         </Space>,
-        <Button key="save" icon={<SaveOutlined />} onClick={handleSaveLayout}>
-          保存布局
-        </Button>,
-        <Button key="reset" onClick={handleResetLayout}>
-          重置
-        </Button>,
+        access.canWrite && (
+          <Button key="save" icon={<SaveOutlined />} onClick={handleSaveLayout}>
+            保存布局
+          </Button>
+        ),
+        access.canWrite && (
+          <Button key="reset" onClick={handleResetLayout}>
+            重置
+          </Button>
+        ),
         <Button key="png" icon={<CameraOutlined />} onClick={handleExportPng}>
           导出 PNG
         </Button>,
@@ -726,9 +813,11 @@ const TopologyPage: React.FC = () => {
           重绘
         </Button>,
         <Button key="fit" icon={<ExpandOutlined />} onClick={() => graphRef.current?.fitView()} />,
-        <Button key="rebuild" icon={<SyncOutlined />} loading={rebuilding} onClick={handleRebuild}>
-          重建
-        </Button>,
+        access.canWrite && (
+          <Button key="rebuild" icon={<SyncOutlined />} loading={rebuilding} onClick={handleRebuild}>
+            重建
+          </Button>
+        ),
         <Button key="reload" type="primary" icon={<ReloadOutlined />} loading={loading} onClick={fetchTopology} />,
       ]}
     >
@@ -893,7 +982,180 @@ const TopologyPage: React.FC = () => {
                 </Space>
               </Descriptions.Item>
             )}
+            {selectedLink.stpState && (
+              <Descriptions.Item label="STP 状态">
+                <Tag color={selectedLink.stpState === 'blocking' || selectedLink.stpState === 'discarding' ? 'volcano' : 'success'}>
+                  {selectedLink.stpState}
+                </Tag>
+              </Descriptions.Item>
+            )}
+            {selectedLink.note && <Descriptions.Item label="备注">{selectedLink.note}</Descriptions.Item>}
           </Descriptions>
+        )}
+        {selectedLink?.manual && selectedLink.rawId && access.canWrite && (
+          <div style={{ marginTop: 16 }}>
+            <Popconfirm
+              title="确认删除该手工拓扑链路？"
+              onConfirm={async () => {
+                await deleteManualLink(selectedLink.rawId!);
+                message.success('手工链路已删除');
+                setSelectedLink(null);
+                fetchTopology();
+              }}
+            >
+              <Button danger icon={<DeleteOutlined />}>
+                删除手工链路
+              </Button>
+            </Popconfirm>
+          </div>
+        )}
+      </Drawer>
+
+      <Modal
+        title="新增手工拓扑链路"
+        open={manualLinkOpen}
+        onCancel={() => setManualLinkOpen(false)}
+        onOk={async () => {
+          const v = await manualLinkForm.validateFields();
+          await createManualLink(v);
+          message.success('手工链路已创建（自动发现不会覆盖）');
+          setManualLinkOpen(false);
+          fetchTopology();
+        }}
+      >
+        <Form form={manualLinkForm} layout="vertical">
+          <Form.Item name="aDeviceId" label="A 端设备" rules={[{ required: true }]}>
+            <Select
+              showSearch
+              optionFilterProp="label"
+              options={deviceNodes.map((n) => ({ label: `${n.name} (${n.ip})`, value: n.refId }))}
+            />
+          </Form.Item>
+          <Form.Item name="aIfName" label="A 端接口名称">
+            <Input placeholder="例如 GE0/0/24 或 WAN1" />
+          </Form.Item>
+          <Form.Item name="bDeviceId" label="B 端设备" rules={[{ required: true }]}>
+            <Select
+              showSearch
+              optionFilterProp="label"
+              options={deviceNodes.map((n) => ({ label: `${n.name} (${n.ip})`, value: n.refId }))}
+            />
+          </Form.Item>
+          <Form.Item name="bIfName" label="B 端接口名称">
+            <Input placeholder="例如 GE0/0/24 或 Fiber-In" />
+          </Form.Item>
+          <Form.Item name="kind" label="链路类型">
+            <Select
+              options={[
+                { label: '手工连线 (manual)', value: 'manual' },
+                { label: '裸光纤 (fiber)', value: 'fiber' },
+                { label: '广域网专线 (wan)', value: 'wan' },
+                { label: 'VPN 隧道 (vpn)', value: 'vpn' },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item name="note" label="连线备注">
+            <Input placeholder="如：电信 100M 裸纤专线" />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Drawer
+        title="拓扑历史快照与变更对比"
+        width={780}
+        open={snapOpen}
+        onClose={() => setSnapOpen(false)}
+      >
+        {access.canWrite && (
+          <Space style={{ marginBottom: 16 }}>
+            <Input
+              placeholder="输入快照名称（留空自动按时间命名）"
+              style={{ width: 280 }}
+              value={snapName}
+              onChange={(e) => setSnapName(e.target.value)}
+            />
+            <Button
+              type="primary"
+              onClick={async () => {
+                await createTopologySnapshot({ name: snapName, site: selectedSite });
+                message.success('拓扑快照已保存');
+                setSnapName('');
+                loadSnapshots();
+              }}
+            >
+              保存当前快照
+            </Button>
+          </Space>
+        )}
+        <Table
+          rowKey="id"
+          size="small"
+          pagination={false}
+          dataSource={snapshots}
+          columns={[
+            { title: '快照名称', dataIndex: 'name' },
+            { title: '站点', dataIndex: 'site', width: 100, render: (v: string) => v || '全网' },
+            { title: '节点 / 链路', width: 110, render: (_, r) => `${r.nodeCount} / ${r.linkCount}` },
+            { title: '创建时间', dataIndex: 'createdAt', width: 160, render: fmtUnix },
+            {
+              title: '操作',
+              width: 150,
+              render: (_, r) => (
+                <Space size="small">
+                  <a
+                    onClick={async () => {
+                      const diff = await diffTopologySnapshots({ fromId: r.id, site: selectedSite });
+                      setDiffResult(diff);
+                    }}
+                  >
+                    与当前对比
+                  </a>
+                  {access.canWrite && (
+                    <Popconfirm
+                      title="删除该快照？"
+                      onConfirm={async () => {
+                        await deleteTopologySnapshot(r.id);
+                        loadSnapshots();
+                      }}
+                    >
+                      <a style={{ color: '#ff4d4f' }}>删除</a>
+                    </Popconfirm>
+                  )}
+                </Space>
+              ),
+            },
+          ]}
+        />
+        {diffResult && (
+          <div style={{ marginTop: 20 }}>
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 12 }}
+              message={`对比：${diffResult.from?.name} → ${diffResult.to?.name}`}
+              description={`节点：+${diffResult.addedNodes} / -${diffResult.removedNodes} / ~${diffResult.changedNodes} ｜ 链路：+${diffResult.addedLinks} / -${diffResult.removedLinks} / ~${diffResult.changedLinks}`}
+            />
+            <Table
+              rowKey={(r, i) => `${r.targetType}-${r.key}-${i}`}
+              size="small"
+              pagination={{ pageSize: 15 }}
+              dataSource={diffResult.items || []}
+              columns={[
+                {
+                  title: '变更',
+                  dataIndex: 'change',
+                  width: 85,
+                  render: (c: string) => (
+                    <Tag color={c === 'added' ? 'success' : c === 'removed' ? 'error' : 'warning'}>{c}</Tag>
+                  ),
+                },
+                { title: '对象', dataIndex: 'targetType', width: 75 },
+                { title: '名称 / 标识', dataIndex: 'name', width: 180, ellipsis: true },
+                { title: '变更前', dataIndex: 'before', ellipsis: true, render: (v) => v || '-' },
+                { title: '变更后', dataIndex: 'after', ellipsis: true, render: (v) => v || '-' },
+              ]}
+            />
+          </div>
         )}
       </Drawer>
 

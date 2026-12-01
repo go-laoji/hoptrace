@@ -1,12 +1,21 @@
-import { LockOutlined, UserOutlined } from '@ant-design/icons';
+import { LockOutlined, SafetyOutlined, UserOutlined } from '@ant-design/icons';
 import { LoginForm, ProFormText } from '@ant-design/pro-components';
 import { history, useModel } from '@umijs/max';
-import { message } from 'antd';
-import React from 'react';
-import { login, setToken } from '@/services/hoptrace';
+import { Button, Divider, message } from 'antd';
+import React, { useEffect, useState } from 'react';
+import { getOidcConfig, login, setToken } from '@/services/hoptrace';
 
 const LoginPage: React.FC = () => {
   const { setInitialState } = useModel('@@initialState');
+  const [oidc, setOidc] = useState<{ enabled: boolean; providerName: string; authUrl: string } | null>(null);
+
+  useEffect(() => {
+    getOidcConfig()
+      .then((res) => {
+        if (res?.enabled) setOidc(res);
+      })
+      .catch(() => {});
+  }, []);
 
   return (
     <div
@@ -45,6 +54,23 @@ const LoginPage: React.FC = () => {
             rules={[{ required: true, message: '请输入密码' }]}
           />
         </LoginForm>
+        {oidc?.enabled && oidc.authUrl && (
+          <div style={{ padding: '0 24px 12px' }}>
+            <Divider plain style={{ margin: '8px 0 12px', fontSize: 12 }}>
+              企业单点登录
+            </Divider>
+            <Button
+              block
+              size="large"
+              icon={<SafetyOutlined />}
+              onClick={() => {
+                window.location.href = oidc.authUrl;
+              }}
+            >
+              使用 {oidc.providerName || 'OIDC SSO'} 登录
+            </Button>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -615,7 +615,7 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
         };
   }, [dragMode, spacePressed]);
 
-  // 数据或选中状态变更时重建机柜/设备/线缆图元
+  // 仅在 sceneData 变化时重建 3D 场景图，选中与显隐改为就地更新，彻底消除点击卡顿
   useEffect(() => {
     const scene = sceneRef.current;
     if (!scene) return;
@@ -637,7 +637,20 @@ export const Rack3DViewer: React.FC<Rack3DViewerProps> = ({
     scene.add(built.root);
     builtRef.current = built;
     requestRenderRef.current();
-  }, [sceneData, selectedRackId, selectedDeviceId, selectedEndpointId, selectedLinkId, showLinks, showLabels]);
+  }, [sceneData]);
+
+  useEffect(() => {
+    if (!builtRef.current) return;
+    builtRef.current.applySelection({
+      selectedRackId,
+      selectedDeviceId,
+      selectedEndpointId,
+      selectedLinkId,
+      showLinks,
+      showLabels,
+    });
+    requestRenderRef.current();
+  }, [selectedRackId, selectedDeviceId, selectedEndpointId, selectedLinkId, showLinks, showLabels]);
 
   // 视角预设或选中机柜变更时平滑定位相机
   useEffect(() => {

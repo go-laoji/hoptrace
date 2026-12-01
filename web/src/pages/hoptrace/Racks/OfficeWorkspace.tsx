@@ -609,6 +609,8 @@ export const OfficeWorkspace: React.FC<OfficeWorkspaceProps> = ({
                 cols: editingZone.cols,
                 posX: editingZone.posX,
                 posZ: editingZone.posZ,
+                widthM: editingZone.widthM || undefined,
+                depthM: editingZone.depthM || undefined,
                 rotationDeg: editingZone.rotationDeg || 0,
                 color: editingZone.color || '#3b82f6',
                 description: editingZone.description,
@@ -633,6 +635,8 @@ export const OfficeWorkspace: React.FC<OfficeWorkspaceProps> = ({
               cols: Number(vals.cols || 1),
               posX: Number(vals.posX || 0),
               posZ: Number(vals.posZ || 0),
+              widthM: vals.widthM ? Number(vals.widthM) : editingZone.widthM,
+              depthM: vals.depthM ? Number(vals.depthM) : editingZone.depthM,
               rotationDeg: Number(vals.rotationDeg || 0),
               color: vals.color,
               description: vals.description || '',
@@ -648,6 +652,8 @@ export const OfficeWorkspace: React.FC<OfficeWorkspaceProps> = ({
               cols: Number(vals.cols || 1),
               posX: Number(vals.posX || 0),
               posZ: Number(vals.posZ || 0),
+              widthM: vals.widthM ? Number(vals.widthM) : 0,
+              depthM: vals.depthM ? Number(vals.depthM) : 0,
               rotationDeg: Number(vals.rotationDeg || 0),
               color: vals.color,
               description: vals.description || '',
@@ -689,6 +695,14 @@ export const OfficeWorkspace: React.FC<OfficeWorkspaceProps> = ({
           </Col>
           <Col span={6}>
             <ProFormDigit name="posZ" label="平面 Z (米)" min={-50} max={50} />
+          </Col>
+        </Row>
+        <Row gutter={12}>
+          <Col span={12}>
+            <ProFormDigit name="widthM" label="自定义宽度 (米，留空按列数自动)" min={1.5} max={40} />
+          </Col>
+          <Col span={12}>
+            <ProFormDigit name="depthM" label="自定义进深 (米，留空按排数自动)" min={1.5} max={40} />
           </Col>
         </Row>
         <Row gutter={12}>

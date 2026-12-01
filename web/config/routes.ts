@@ -71,6 +71,18 @@ export default [
     component: './hoptrace/Control',
   },
   {
+    path: '/agents',
+    name: '远程采集器',
+    icon: 'CloudServerOutlined',
+    component: './hoptrace/Agents',
+  },
+  {
+    path: '/reports',
+    name: '健康巡检报告',
+    icon: 'FileDoneOutlined',
+    component: './hoptrace/Reports',
+  },
+  {
     path: '/users',
     name: '用户与权限',
     icon: 'TeamOutlined',

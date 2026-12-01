@@ -1,5 +1,6 @@
 import { CloudDownloadOutlined, DiffOutlined, EyeOutlined, ReloadOutlined } from '@ant-design/icons';
 import { PageContainer, ProCard } from '@ant-design/pro-components';
+import { useAccess } from '@umijs/max';
 import { Button, Drawer, message, Select, Space, Table, Tag } from 'antd';
 import React, { useEffect, useState } from 'react';
 import {
@@ -15,6 +16,7 @@ import {
 import { fmtUnix } from '../constants';
 
 const BackupsPage: React.FC = () => {
+  const access = useAccess();
   const [devices, setDevices] = useState<Device[]>([]);
   const [deviceId, setDeviceId] = useState<string | undefined>(undefined);
   const [backups, setBackups] = useState<ConfigBackup[]>([]);
@@ -93,9 +95,11 @@ const BackupsPage: React.FC = () => {
           }}
           options={devices.map((d) => ({ label: `${d.name} (${d.mgmtIp})`, value: d.id }))}
         />,
-        <Button key="run" type="primary" icon={<CloudDownloadOutlined />} loading={running} onClick={handleRun}>
-          立即备份选中设备
-        </Button>,
+        access.canWrite && (
+          <Button key="run" type="primary" icon={<CloudDownloadOutlined />} loading={running} onClick={handleRun}>
+            立即备份选中设备
+          </Button>
+        ),
         <Button key="diff" icon={<DiffOutlined />} disabled={selectedIds.length !== 2} onClick={handleDiff}>
           对比已勾选版本 ({selectedIds.length}/2)
         </Button>,

@@ -217,6 +217,42 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o bin/hoptrace-linux ./cmd/hoptr
 
 浏览器直接访问 `http://<服务器IP>:8000` 即可使用。
 
+### 4. Docker Compose 一键生产部署（推荐）
+
+仓库根目录内置了多阶段 `Dockerfile`（前端 + Go 纯静态后端一体打包）与 `docker-compose.yml`（含 PostgreSQL 16 持久化与健康检查）：
+
+```bash
+# 设置安全密钥后一键拉起 HopTrace + PostgreSQL
+export SECURITY_SECRET_KEY="$(openssl rand -hex 32)"
+export INIT_ADMIN_PASSWORD="ChangeMe@2026"
+docker compose up -d --build
+```
+
+服务内置标准可观测性探针与监控指标端点：
+- 存活探针：`GET /healthz`
+- 就绪探针：`GET /readyz`
+- Prometheus 指标：`GET /metrics`（涵盖 HTTP 延迟、SNMP 采集成功率、轮询耗时、Trap/Syslog 队列吞吐、设备/端口健康度等）
+
+### 5. 分布式远程采集器（`hoptrace-agent`）
+
+针对多分支机构、跨 NAT/防火墙或隔离网段场景，可在分支侧部署轻量无状态采集器 `hoptrace-agent`，通过 **单向出站 gRPC 通道** 向中心节点拉取采集/探测/管控任务并回传结果：
+
+1. 在中心 Web 界面「**远程采集器**」中注册 Agent 并复制一次性接入 Token；
+2. 在分支内网主机或容器启动 `hoptrace-agent`：
+   ```bash
+   ./bin/hoptrace-agent -server <中心gRPC地址>:9000 -token "<agent-token>" -concurrency 16
+   ```
+   或使用镜像 `deploy/Dockerfile.agent` 容器化部署；
+3. 在「**网络设备**」编辑页面将分支设备绑定到该 Agent，后续轮询与写管控将自动通过 gRPC 通道路由至分支侧执行。
+
+### 6. M4 企业级新增特性概览
+
+- **企业安全与审计闭环**：Bcrypt 密码哈希、登录防爆破限流、Token 登出/改密即刻吊销、OIDC 单点登录（SSO）、用户按站点（Site）数据隔离授权、全站操作审计日志（AuditLog）与前后端细粒度 RBAC。
+- **可扩展多厂商采集与硬件深度可视**：插件化 `DriverRegistry`（支持 Cisco Per-VLAN FDB / CDP、华为/H3C/锐捷等）、光模块 DOM（Rx/Tx dBm 衰耗告警）、PoE 供电监控与远程端口 PoE 重启、STP 阻塞态拓扑渲染与路径规避、无线 AP 独立台账、VRRP/双机与三层路由表采集。
+- **多方言安全管控**：支持设备专属写凭据绑定、华为/H3C/Cisco/锐捷多厂商 PTY SSH CLI 方言、NETCONF、标准 `IF-MIB` SNMP Set 端口开关及终端一键解封（Unblock）。
+- **告警降噪与健康巡检**：钉钉/飞书 HMAC-SHA256 加签、SMTP 邮件通知、维护静默窗口、拓扑上游根因告警抑制与故障消除自动恢复（Auto-Resolve）；支持一键生成网络健康巡检报告（评分/风险/高负载 TopN）并导出 Markdown/JSON 或打印 PDF。
+- **实战化 IPAM 与拓扑快照**：支持任意 CIDR 规划子网、静态保留 IP、IP-MAC-Port 合规绑定、IP 历史轨迹与子网主动 Ping 扫描；支持手工自定义拓扑链路、分站点拓扑坐标持久化、拓扑历史快照与变更 Diff 对比。
+
 ---
 
 ## 现网设备配置提示（华为 VRP 示例）

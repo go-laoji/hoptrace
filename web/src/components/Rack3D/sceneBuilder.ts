@@ -53,6 +53,14 @@ export interface BuiltSceneResult {
   boundsCenter: THREE.Vector3;
   boundsRadius: number;
   pulsingMaterials: THREE.MeshStandardMaterial[];
+  applySelection: (opts: {
+    selectedRackId?: string | null;
+    selectedDeviceId?: string | null;
+    selectedEndpointId?: string | null;
+    selectedLinkId?: string | null;
+    showLinks?: boolean;
+    showLabels?: boolean;
+  }) => void;
   dispose: () => void;
 }
 
@@ -622,6 +630,34 @@ export function buildRackSceneGraph(
   }
 
   // 按 row/col 排布机柜并居中
+  const labelObjects: THREE.Object3D[] = [];
+  const linkGroup = new THREE.Group();
+  root.add(linkGroup);
+  const rackWires = new Map<string, THREE.Object3D>();
+  const deviceWires = new Map<string, THREE.Object3D>();
+  const endpointWires = new Map<string, THREE.Object3D>();
+  const linkMeshRecords: { mesh: THREE.Mesh; link: RackLink; colorHex: string; isFiber: boolean }[] = [];
+  const cableMatPool = new Map<string, THREE.MeshStandardMaterial>();
+  const getCableMat = (colorHex: string, isFiber: boolean, highlighted: boolean, dimmed: boolean) => {
+    const key = `${colorHex}:${isFiber ? 1 : 0}:${highlighted ? 1 : 0}:${dimmed ? 1 : 0}`;
+    let mat = cableMatPool.get(key);
+    if (!mat) {
+      mat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: colorHex,
+          emissive: colorHex,
+          emissiveIntensity: highlighted ? 0.55 : 0.1,
+          roughness: isFiber ? 0.25 : 0.45,
+          metalness: isFiber ? 0.25 : 0.1,
+          transparent: dimmed,
+          opacity: dimmed ? 0.22 : 1,
+        }),
+      );
+      cableMatPool.set(key, mat);
+    }
+    return mat;
+  };
+
   const sortedRacks = [...racks].sort((a, b) => a.row - b.row || a.col - b.col || Number(a.id) - Number(b.id));
   const rawPositions = sortedRacks.map((rack, idx) => {
     const col = rack.col > 0 ? rack.col - 1 : idx;
@@ -743,13 +779,15 @@ export function buildRackSceneGraph(
     ledBar.position.set(0, totalH - 0.015, rackD / 2 + 0.005);
     rackGroup.add(ledBar);
 
-    if (opts.showLabels !== false) {
+    {
       const headerTex = trackTex(createRackHeaderTexture(rack));
       const headerMat = trackMat(new THREE.MeshBasicMaterial({ map: headerTex }));
       const headerPlane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(rackW - 0.02, 0.13)), headerMat);
       headerPlane.position.set(0, totalH + 0.085, rackD / 2);
       headerPlane.userData = { kind: 'rack', rack } as PickMeta;
+      headerPlane.visible = opts.showLabels !== false;
       rackGroup.add(headerPlane);
+      labelObjects.push(headerPlane);
       pickables.push(headerPlane);
     }
 
@@ -787,14 +825,16 @@ export function buildRackSceneGraph(
     rulerPlane.position.set(-rackW / 2 + 0.022, RACK_BASE_HEIGHT + innerH / 2, rackD / 2 + 0.002);
     rackGroup.add(rulerPlane);
 
-    if (isRackSelected) {
+    {
       const edgeGeo = trackGeo(
         new THREE.EdgesGeometry(trackGeo(new THREE.BoxGeometry(rackW + 0.03, totalH + 0.03, rackD + 0.03))),
       );
       const edgeMat = trackMat(new THREE.LineBasicMaterial({ color: '#0284c7' }));
       const wire = new THREE.LineSegments(edgeGeo, edgeMat);
       wire.position.set(0, totalH / 2, 0);
+      wire.visible = isRackSelected;
       rackGroup.add(wire);
+      rackWires.set(rack.id, wire);
     }
 
     const equipW = Math.min(0.482, rackW - 0.085);
@@ -806,11 +846,12 @@ export function buildRackSceneGraph(
     for (const dev of mountedDevs) {
       const uStart = Math.max(1, dev.rackUStart || 1);
       const uSpan = Math.max(1, dev.rackUHeight || 1);
-      for (let u = uStart; u < uStart + uSpan; u++) occupiedU.add(u);
-
       const devH = uSpan * U_HEIGHT - 0.004;
       const devY = RACK_BASE_HEIGHT + (uStart - 1 + uSpan / 2) * U_HEIGHT;
       const isRear = dev.rackSide === 'rear';
+      if (!isRear) {
+        for (let u = uStart; u < uStart + uSpan; u++) occupiedU.add(u);
+      }
       const devZ = isRear ? -(rackD / 2 - equipD / 2 - 0.03) : rackD / 2 - equipD / 2 - 0.03;
 
       const { texture: faceTex, portUVs } = createDeviceFaceplateTexture(
@@ -853,14 +894,16 @@ export function buildRackSceneGraph(
         isRear,
       });
 
-      if (opts.selectedDeviceId === dev.id) {
+      {
         const selEdge = trackGeo(
           new THREE.EdgesGeometry(trackGeo(new THREE.BoxGeometry(equipW + 0.014, devH + 0.012, equipD + 0.014))),
         );
         const selMat = trackMat(new THREE.LineBasicMaterial({ color: '#0284c7' }));
         const selWire = new THREE.LineSegments(selEdge, selMat);
         selWire.position.copy(devMesh.position);
+        selWire.visible = opts.selectedDeviceId === dev.id;
         rackGroup.add(selWire);
+        deviceWires.set(dev.id, selWire);
       }
     }
 
@@ -869,7 +912,9 @@ export function buildRackSceneGraph(
     for (const ep of mountedEps) {
       const uStart = Math.max(1, ep.rackUStart || 1);
       const uSpan = Math.max(1, ep.rackUHeight || 1);
-      for (let u = uStart; u < uStart + uSpan; u++) occupiedU.add(u);
+      if (ep.rackSide !== 'rear') {
+        for (let u = uStart; u < uStart + uSpan; u++) occupiedU.add(u);
+      }
 
       const epH = uSpan * U_HEIGHT - 0.004;
       const epY = RACK_BASE_HEIGHT + (uStart - 1 + uSpan / 2) * U_HEIGHT;
@@ -911,14 +956,16 @@ export function buildRackSceneGraph(
         isRear,
       });
 
-      if (opts.selectedEndpointId === ep.id) {
+      {
         const selEdge = trackGeo(
           new THREE.EdgesGeometry(trackGeo(new THREE.BoxGeometry(equipW + 0.014, epH + 0.012, equipD + 0.014))),
         );
         const selMat = trackMat(new THREE.LineBasicMaterial({ color: '#9333ea' }));
         const selWire = new THREE.LineSegments(selEdge, selMat);
         selWire.position.copy(epMesh.position);
+        selWire.visible = opts.selectedEndpointId === ep.id;
         rackGroup.add(selWire);
+        endpointWires.set(ep.id, selWire);
       }
     }
 
@@ -959,8 +1006,9 @@ export function buildRackSceneGraph(
     return portWorldAnchors.get(`${prefix}:${id}:__default__`) || null;
   };
 
-  // 渲染结构化有序 3D 线缆（精确到端口 + 同机柜理线槽排序 + 跨机柜顶部走线桥架区间排布 + 光纤/网线区分）
-  if (opts.showLinks !== false && links.length > 0) {
+  // 渲染结构化有序 3D 线缆（放入 linkGroup，showLinks 切换仅翻转 visible）
+  linkGroup.visible = opts.showLinks !== false;
+  if (links.length > 0) {
     interface ResolvedLink {
       link: RackLink;
       media: CableMediaInfo;
@@ -1013,28 +1061,6 @@ export function buildRackSceneGraph(
 
     const plugGeoFiber = trackGeo(new THREE.BoxGeometry(0.012, 0.01, 0.022));
     const plugGeoCopper = trackGeo(new THREE.BoxGeometry(0.014, 0.012, 0.018));
-
-    // 线缆材质池：按 (颜色 + 介质 + 高亮 + 淡化) 复用，避免百条链路创建上百个独立 Shader/Material
-    const cableMatPool = new Map<string, THREE.MeshStandardMaterial>();
-    const getCableMat = (colorHex: string, isFiber: boolean, highlighted: boolean, dimmed: boolean) => {
-      const key = `${colorHex}:${isFiber ? 1 : 0}:${highlighted ? 1 : 0}:${dimmed ? 1 : 0}`;
-      let mat = cableMatPool.get(key);
-      if (!mat) {
-        mat = trackMat(
-          new THREE.MeshStandardMaterial({
-            color: colorHex,
-            emissive: colorHex,
-            emissiveIntensity: highlighted ? 0.55 : 0.1,
-            roughness: isFiber ? 0.25 : 0.45,
-            metalness: isFiber ? 0.25 : 0.1,
-            transparent: dimmed,
-            opacity: dimmed ? 0.22 : 1,
-          }),
-        );
-        cableMatPool.set(key, mat);
-      }
-      return mat;
-    };
     const sharedFiberPlugMat = trackMat(
       new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 0.75, roughness: 0.25 }),
     );
@@ -1092,7 +1118,8 @@ export function buildRackSceneGraph(
       const tubeGeo = trackGeo(new THREE.TubeGeometry(path, tubularSegments, radius, 6, false));
       const tubeMesh = new THREE.Mesh(tubeGeo, mat);
       tubeMesh.userData = { kind: 'link', link, mediaInfo: media } as PickMeta;
-      root.add(tubeMesh);
+      linkGroup.add(tubeMesh);
+      linkMeshRecords.push({ mesh: tubeMesh, link, colorHex, isFiber: media.isFiber });
       pickables.push(tubeMesh);
 
       const plugGeo = media.isFiber ? plugGeoFiber : plugGeoCopper;
@@ -1101,12 +1128,12 @@ export function buildRackSceneGraph(
       if (drawStartPlug && waypoints.length >= 1) {
         const p = new THREE.Mesh(plugGeo, plugMat);
         p.position.copy(waypoints[0]);
-        root.add(p);
+        linkGroup.add(p);
       }
       if (drawEndPlug && waypoints.length >= 2) {
         const p = new THREE.Mesh(plugGeo, plugMat);
         p.position.copy(waypoints[waypoints.length - 1]);
-        root.add(p);
+        linkGroup.add(p);
       }
     };
 
@@ -1260,7 +1287,7 @@ export function buildRackSceneGraph(
       const orb = new THREE.Mesh(orbGeo, orbMat);
       orb.position.copy(topEnd);
       orb.userData = { kind: 'link', link: item.link, mediaInfo: item.media } as PickMeta;
-      root.add(orb);
+      linkGroup.add(orb);
       pickables.push(orb);
     });
   }
@@ -1274,6 +1301,37 @@ export function buildRackSceneGraph(
     box.getBoundingSphere(sphere);
   }
 
+  const applySelection: BuiltSceneResult['applySelection'] = (next) => {
+    linkGroup.visible = next.showLinks !== false;
+    const showLbl = next.showLabels !== false;
+    for (const lbl of labelObjects) {
+      lbl.visible = showLbl;
+    }
+    for (const [rid, w] of rackWires.entries()) {
+      w.visible = next.selectedRackId === rid;
+    }
+    for (const [did, w] of deviceWires.entries()) {
+      w.visible = next.selectedDeviceId === did;
+    }
+    for (const [eid, w] of endpointWires.entries()) {
+      w.visible = next.selectedEndpointId === eid;
+    }
+    const hasFocus = !!(next.selectedDeviceId || next.selectedEndpointId || next.selectedLinkId);
+    for (const rec of linkMeshRecords) {
+      const hl = Boolean(
+        next.selectedLinkId === rec.link.id ||
+          (!!next.selectedDeviceId &&
+            ((!rec.link.aIsEndpoint && rec.link.aDeviceId === next.selectedDeviceId) ||
+              (!rec.link.bIsEndpoint && rec.link.bDeviceId === next.selectedDeviceId))) ||
+          (!!next.selectedEndpointId &&
+            ((rec.link.aIsEndpoint && rec.link.aDeviceId === next.selectedEndpointId) ||
+              (rec.link.bIsEndpoint && rec.link.bDeviceId === next.selectedEndpointId))),
+      );
+      const dimmed = !hl && hasFocus;
+      rec.mesh.material = getCableMat(rec.colorHex, rec.isFiber, hl, dimmed);
+    }
+  };
+
   return {
     root,
     pickables,
@@ -1283,6 +1341,7 @@ export function buildRackSceneGraph(
     boundsCenter: sphere.center,
     boundsRadius: Math.max(1.2, sphere.radius),
     pulsingMaterials,
+    applySelection,
     dispose: () => {
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();

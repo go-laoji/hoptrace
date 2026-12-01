@@ -45,6 +45,12 @@ export interface BuiltOfficeScene {
   zoneGroups: Map<string, ZoneGroupHandle>;
   boundsCenter: THREE.Vector3;
   boundsRadius: number;
+  applySelection: (opts: {
+    selectedZoneId?: string | null;
+    selectedSeatKey?: string | null;
+    showLinks?: boolean;
+    showLabels?: boolean;
+  }) => void;
   dispose: () => void;
 }
 
@@ -167,7 +173,14 @@ export function buildOfficeSceneGraph(
   const seatByKey = new Map<string, OfficeSeat>();
   for (const s of seats) seatByKey.set(`${s.zoneId}:${s.row}:${s.col}`, s);
 
-  // 计算每个区域的尺寸与世界坐标（若多个区域坐标均为 0,0 则自动水平排开不重叠）
+  const labelObjects: THREE.Object3D[] = [];
+  const linkGroup = new THREE.Group();
+  root.add(linkGroup);
+  const zoneBorders = new Map<string, { mat: THREE.LineBasicMaterial; accent: string }>();
+  const zoneRotateGroups = new Map<string, THREE.Group>();
+  const seatDeskMeshes = new Map<string, { mesh: THREE.Mesh; occupied: boolean }>();
+
+  // 计算每个区域的尺寸与世界坐标（多个未设定坐标的 (0,0) 区域自动水平排开，避免拖动单个区域后其余 (0,0) 区域坍缩重叠）
   interface ZoneBox {
     zone: OfficeZone;
     cx: number;
@@ -176,8 +189,21 @@ export function buildOfficeSceneGraph(
     d: number;
   }
   const boxes: ZoneBox[] = [];
+  const zeroZonesCount = zones.filter((z) => !z.posX && !z.posZ).length;
+  const spreadZeroZones = zeroZonesCount > 1;
   let autoCursorX = 0;
-  const allZeroPos = zones.length > 1 && zones.every((z) => !z.posX && !z.posZ);
+  if (spreadZeroZones) {
+    let maxPlacedRight = -Infinity;
+    for (const z of zones) {
+      if (z.posX || z.posZ) {
+        const zw = z.kind === 'closet' ? 1.5 : z.widthM > 0 ? z.widthM : Math.max(2.4, Math.max(1, z.cols) * COL_STEP + ZONE_PAD_X * 2);
+        maxPlacedRight = Math.max(maxPlacedRight, (z.posX || 0) + zw / 2);
+      }
+    }
+    if (Number.isFinite(maxPlacedRight)) {
+      autoCursorX = maxPlacedRight + 1.4;
+    }
+  }
 
   for (const z of zones) {
     const isCloset = z.kind === 'closet';
@@ -192,9 +218,14 @@ export function buildOfficeSceneGraph(
         ? z.depthM
         : Math.max(2.4, Math.max(1, z.rows) * ROW_STEP + ZONE_PAD_Z * 2);
 
-    const cx = allZeroPos ? autoCursorX + w / 2 : z.posX || 0;
-    const cz = allZeroPos ? 0 : z.posZ || 0;
-    autoCursorX += w + 1.4;
+    const isZero = !z.posX && !z.posZ;
+    let cx = z.posX || 0;
+    let cz = z.posZ || 0;
+    if (spreadZeroZones && isZero) {
+      cx = autoCursorX + w / 2;
+      cz = 0;
+      autoCursorX += w + 1.4;
+    }
     boxes.push({ zone: z, cx, cz, w, d });
   }
 
@@ -301,9 +332,12 @@ export function buildOfficeSceneGraph(
     const borderWire = new THREE.LineSegments(borderGeo, borderMat);
     borderWire.position.set(0, 0.02, 0);
     zGroup.add(borderWire);
+    zoneBorders.set(z.id, { mat: borderMat, accent });
 
-    // 选中区域时：在前方渲染 3D 任意角度旋转拖拽手柄（旋转环 + 拖拽球柄）
-    if (isZoneSelected) {
+    // 预建 3D 任意角度旋转拖拽手柄，选中时就地切换 visible，避免点击重建整个场景
+    {
+      const rotateGroup = new THREE.Group();
+      rotateGroup.visible = isZoneSelected;
       const handleDist = b.d / 2 + 0.58;
       const ringRadius = Math.hypot(b.w / 2, b.d / 2) + 0.22;
       const ringGeo = trackGeo(new THREE.RingGeometry(ringRadius - 0.025, ringRadius + 0.025, 48));
@@ -318,13 +352,13 @@ export function buildOfficeSceneGraph(
       const ringMesh = new THREE.Mesh(ringGeo, ringMat);
       ringMesh.rotation.x = -Math.PI / 2;
       ringMesh.position.set(0, 0.025, 0);
-      zGroup.add(ringMesh);
+      rotateGroup.add(ringMesh);
 
       const stemGeo = trackGeo(new THREE.BoxGeometry(0.05, 0.04, 0.56));
       const stemMat = trackMat(new THREE.MeshBasicMaterial({ color: '#0284c7' }));
       const stemMesh = new THREE.Mesh(stemGeo, stemMat);
       stemMesh.position.set(0, 0.05, b.d / 2 + 0.28);
-      zGroup.add(stemMesh);
+      rotateGroup.add(stemMesh);
 
       const knobGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.18, 0.1, 24));
       const knobMat = trackMat(
@@ -339,12 +373,14 @@ export function buildOfficeSceneGraph(
       const knobMesh = new THREE.Mesh(knobGeo, knobMat);
       knobMesh.position.set(0, 0.08, handleDist);
       knobMesh.userData = { kind: 'rotateHandle', zone: z } as OfficePickMeta;
-      zGroup.add(knobMesh);
+      rotateGroup.add(knobMesh);
+      zGroup.add(rotateGroup);
+      zoneRotateGroups.set(z.id, rotateGroup);
       pickables.push(knobMesh);
     }
 
-    // 区域铭牌
-    if (opts.showLabels !== false) {
+    // 区域铭牌（始终构建，通过 visible 就地切换显隐）
+    {
       const kindLabel = z.kind === 'room' ? '独立房间' : z.kind === 'closet' ? '弱电间' : '开放工位区';
       const title = z.code ? `${z.code} · ${z.name}` : z.name;
       const sub =
@@ -363,7 +399,9 @@ export function buildOfficeSceneGraph(
         plaque.position.set(0, 0.026, b.d / 2 - 0.28);
       }
       plaque.userData = { kind: 'zone', zone: z } as OfficePickMeta;
+      plaque.visible = opts.showLabels !== false;
       zGroup.add(plaque);
+      labelObjects.push(plaque);
       pickables.push(plaque);
     }
 
@@ -461,6 +499,7 @@ export function buildOfficeSceneGraph(
           endpoint: ep,
         } as OfficePickMeta;
         deskGroup.add(topMesh);
+        seatDeskMeshes.set(seatKey, { mesh: topMesh, occupied: !!ep });
         pickables.push(topMesh);
 
         // 桌腿（左右侧板）
@@ -521,8 +560,9 @@ export function buildOfficeSceneGraph(
     }
   }
 
-  // 办公区模拟布线（地板下/走线槽正交布线，汇集到弱电间或楼层配线汇集点）
-  if (opts.showLinks !== false && cableAnchors.length > 0) {
+  // 办公区模拟布线（放入独立 linkGroup，切换 showLinks 时仅翻转 visible）
+  linkGroup.visible = opts.showLinks !== false;
+  if (cableAnchors.length > 0) {
     // 若用户未单独建弱电间，在区域北侧自动绘制一个楼层配线汇集点
     let defaultHubPos: THREE.Vector3;
     if (closetHubs.length > 0) {
@@ -543,6 +583,8 @@ export function buildOfficeSceneGraph(
       const hMat = trackMat(new THREE.MeshBasicMaterial({ map: hTex, side: THREE.DoubleSide }));
       const hPlane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.8, 0.4)), hMat);
       hPlane.position.set(0, 1.62, hubZ + 0.26);
+      hPlane.visible = opts.showLabels !== false;
+      labelObjects.push(hPlane);
       root.add(hPlane);
     }
 
@@ -604,7 +646,7 @@ export function buildOfficeSceneGraph(
           isWireless,
         },
       } as OfficePickMeta;
-      root.add(mesh);
+      linkGroup.add(mesh);
       pickables.push(mesh);
     });
   }
@@ -618,6 +660,28 @@ export function buildOfficeSceneGraph(
     box.getBoundingSphere(sphere);
   }
 
+  const applySelection: BuiltOfficeScene['applySelection'] = (next) => {
+    linkGroup.visible = next.showLinks !== false;
+    const showLbl = next.showLabels !== false;
+    for (const lbl of labelObjects) {
+      lbl.visible = showLbl;
+    }
+    for (const [zid, info] of zoneBorders.entries()) {
+      const sel = next.selectedZoneId === zid;
+      info.mat.color.set(sel ? '#0284c7' : info.accent);
+      const rg = zoneRotateGroups.get(zid);
+      if (rg) rg.visible = sel;
+    }
+    for (const [skey, rec] of seatDeskMeshes.entries()) {
+      rec.mesh.material =
+        next.selectedSeatKey === skey
+          ? deskTopSelectedMat
+          : rec.occupied
+            ? deskTopOccupiedMat
+            : deskTopMat;
+    }
+  };
+
   return {
     root,
     pickables,
@@ -625,6 +689,7 @@ export function buildOfficeSceneGraph(
     zoneGroups,
     boundsCenter: sphere.center,
     boundsRadius: Math.max(2.5, sphere.radius),
+    applySelection,
     dispose: () => {
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();

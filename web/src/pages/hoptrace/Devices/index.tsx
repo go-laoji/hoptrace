@@ -1,4 +1,4 @@
-import { DownloadOutlined, PlusOutlined, SyncOutlined } from '@ant-design/icons';
+import { DownloadOutlined, LineChartOutlined, PlusOutlined, SyncOutlined, WifiOutlined } from '@ant-design/icons';
 import {
   type ActionType,
   ModalForm,
@@ -9,50 +9,103 @@ import {
   ProFormText,
   ProTable,
 } from '@ant-design/pro-components';
-import { Badge, Button, Card, Descriptions, Drawer, message, Popconfirm, Space, Table, Tag } from 'antd';
+import { useAccess } from '@umijs/max';
+import { Badge, Button, Card, Descriptions, Drawer, Modal, message, Popconfirm, Space, Table, Tabs, Tag } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
 import DevicePortPanel from '@/components/DevicePortPanel';
+import MetricSparkChart from '@/components/MetricSparkChart';
 import {
+  type AgentItem,
   type Credential,
+  createControlAction,
   createDevice,
   deleteDevice,
   type Device,
   type DeviceInterface,
+  type DeviceMetricPoint,
+  fetchAllPages,
+  type InterfaceMetricPoint,
+  listAgents,
   listCredentials,
+  listDeviceMetrics,
+  listDeviceRoutes,
   listDevices,
+  listDeviceVrrp,
+  listInterfaceMetrics,
   listInterfaces,
   listSites,
+  listWirelessAPs,
+  listWriteCredentials,
   pollDevice,
+  type RouteEntry,
   type Site,
   updateDevice,
+  type VrrpGroup,
+  type WirelessAP,
+  type WriteCredential,
 } from '@/services/hoptrace';
 import { downloadCsv, fmtBps, fmtUnix, fmtUptime, IF_KIND_META, ROLE_META, STATUS_META } from '../constants';
 
 const DevicesPage: React.FC = () => {
+  const access = useAccess();
   const actionRef = useRef<ActionType>(null);
+  const lastFilterRef = useRef<Record<string, any>>({});
   const [creds, setCreds] = useState<Credential[]>([]);
+  const [writeCreds, setWriteCreds] = useState<WriteCredential[]>([]);
+  const [agents, setAgents] = useState<AgentItem[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
+  const [aps, setAps] = useState<WirelessAP[]>([]);
+  const [apLoading, setApLoading] = useState(false);
+
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<Device | null>(null);
   const [detail, setDetail] = useState<Device | null>(null);
   const [ifaces, setIfaces] = useState<DeviceInterface[]>([]);
+  const [devMetrics, setDevMetrics] = useState<DeviceMetricPoint[]>([]);
+  const [routes, setRoutes] = useState<RouteEntry[]>([]);
+  const [vrrpList, setVrrpList] = useState<VrrpGroup[]>([]);
   const [ifLoading, setIfLoading] = useState(false);
   const [pollingId, setPollingId] = useState<string | null>(null);
 
+  const [metricIf, setMetricIf] = useState<DeviceInterface | null>(null);
+  const [ifMetrics, setIfMetrics] = useState<InterfaceMetricPoint[]>([]);
+
   useEffect(() => {
     listCredentials().then((r) => setCreds(r.items || [])).catch(() => {});
+    listWriteCredentials().then((r) => setWriteCreds(r.items || [])).catch(() => {});
+    listAgents().then((r) => setAgents(r.items || [])).catch(() => {});
     listSites().then((r) => setSites(r.items || [])).catch(() => {});
+    setApLoading(true);
+    listWirelessAPs()
+      .then((r) => setAps(r.items || []))
+      .catch(() => {})
+      .finally(() => setApLoading(false));
   }, []);
 
   const openDetail = async (d: Device) => {
     setDetail(d);
     setIfLoading(true);
     try {
-      const r = await listInterfaces(d.id);
-      setIfaces(r.items || []);
+      const [ifRes, mRes, rtRes, vrRes] = await Promise.all([
+        listInterfaces(d.id),
+        listDeviceMetrics(d.id, 60).catch(() => ({ items: [] })),
+        listDeviceRoutes(d.id).catch(() => ({ items: [] })),
+        listDeviceVrrp(d.id).catch(() => ({ items: [] })),
+      ]);
+      setIfaces(ifRes.items || []);
+      setDevMetrics((mRes.items || []).slice().reverse());
+      setRoutes(rtRes.items || []);
+      setVrrpList(vrRes.items || []);
     } finally {
       setIfLoading(false);
     }
+  };
+
+  const openIfMetrics = async (it: DeviceInterface) => {
+    if (!detail) return;
+    setMetricIf(it);
+    const res = await listInterfaceMetrics(detail.id, it.ifIndex, 60);
+    setIfMetrics((res.items || []).slice().reverse());
   };
 
   const handlePoll = async (d: Device) => {
@@ -82,6 +135,7 @@ const DevicesPage: React.FC = () => {
           <a onClick={() => openDetail(r)}>{r.name || r.mgmtIp}</a>
           {!r.managed && <Tag>未纳管占位</Tag>}
           {r.stackMembers > 1 && <Tag color="cyan">堆叠×{r.stackMembers}</Tag>}
+          {r.haRole && <Tag color="purple">HA:{r.haRole}</Tag>}
         </Space>
       ),
     },
@@ -131,90 +185,159 @@ const DevicesPage: React.FC = () => {
       search: false,
       render: (_, r) => `${r.vendor || '-'} ${r.model || ''}`.trim(),
     },
-    { title: '版本', dataIndex: 'osVersion', search: false, width: 160, render: (v) => v || '-' },
     {
-      title: 'CPU / 内存',
+      title: 'CPU / 内存 / Ping',
       dataIndex: 'cpuUsage',
       search: false,
-      width: 110,
-      render: (_, r) => (r.managed ? `${r.cpuUsage}% / ${r.memUsage}%` : '-'),
+      width: 150,
+      render: (_, r) =>
+        r.managed
+          ? `${r.cpuUsage}% / ${r.memUsage}%${r.pingRttMs ? ` · ${r.pingRttMs.toFixed(1)}ms` : ''}`
+          : '-',
     },
-    { title: '接口', dataIndex: 'interfaceCount', search: false, width: 70 },
-    { title: '接入终端', dataIndex: 'endpointCount', search: false, width: 85 },
+    { title: '接口', dataIndex: 'interfaceCount', search: false, width: 65 },
+    { title: '终端', dataIndex: 'endpointCount', search: false, width: 65 },
     {
       title: '操作',
       valueType: 'option',
-      width: 170,
+      width: 175,
       render: (_, r) => [
         <a key="detail" onClick={() => openDetail(r)}>
-          接口
+          详情
         </a>,
-        r.managed && (
+        access.canWrite && r.managed && (
           <a key="poll" onClick={() => handlePoll(r)}>
             {pollingId === r.id ? <SyncOutlined spin /> : '轮询'}
           </a>
         ),
-        <a key="edit" onClick={() => setEditing(r)}>
-          编辑
-        </a>,
-        <Popconfirm
-          key="del"
-          title="确认删除该设备及其关联数据？"
-          onConfirm={async () => {
-            await deleteDevice(r.id);
-            message.success('已删除');
-            actionRef.current?.reload();
-          }}
-        >
-          <a style={{ color: '#ff4d4f' }}>删除</a>
-        </Popconfirm>,
+        access.canWrite && (
+          <a key="edit" onClick={() => setEditing(r)}>
+            编辑
+          </a>
+        ),
+        access.canWrite && (
+          <Popconfirm
+            key="del"
+            title="确认删除该设备及其关联数据？"
+            onConfirm={async () => {
+              await deleteDevice(r.id);
+              message.success('已删除');
+              actionRef.current?.reload();
+            }}
+          >
+            <a style={{ color: '#ff4d4f' }}>删除</a>
+          </Popconfirm>
+        ),
       ],
     },
   ];
 
   const credOptions = creds.map((c) => ({ label: `${c.name} (${c.version})`, value: c.id }));
+  const writeCredOptions = writeCreds.map((c) => ({ label: `${c.name} (${c.protocol})`, value: c.id }));
+  const agentOptions = agents.map((a) => ({ label: `${a.name} (${a.site || '全局'})`, value: a.id }));
   const siteOptions = sites.map((s) => ({ label: s.name, value: s.name }));
 
+  const ifChartRows = ifMetrics.map((m) => ({
+    at: m.at,
+    inMbps: Number(m.inBps || 0) / 1e6,
+    outMbps: Number(m.outBps || 0) / 1e6,
+    util: m.utilizationPct || 0,
+    errors: Number(m.inErrors || 0) + Number(m.outErrors || 0),
+  }));
+
   return (
-    <PageContainer title="网络设备">
-      <ProTable<Device>
-        actionRef={actionRef}
-        rowKey="id"
-        columns={columns}
-        search={{ labelWidth: 'auto' }}
-        toolBarRender={() => [
-          <Button
-            key="export"
-            icon={<DownloadOutlined />}
-            onClick={async () => {
-              const res = await listDevices({ page: 1, pageSize: 500 });
-              downloadCsv(
-                `hoptrace-devices-${Date.now()}.csv`,
-                ['名称', '管理IP', '状态', '角色', '厂商', '型号', '版本', '序列号', 'CPU%', '内存%', '温度', '接入终端数'],
-                (res.items || []).map((d) => [
-                  d.name, d.mgmtIp, d.status, d.role, d.vendor, d.model, d.osVersion, d.serial,
-                  d.cpuUsage, d.memUsage, d.temperature, d.endpointCount,
-                ]),
-              );
-            }}
-          >
-            导出 CSV
-          </Button>,
-          <Button key="add" type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
-            手工添加设备
-          </Button>,
+    <PageContainer title="网络设备与无线 AP 台账">
+      <Tabs
+        items={[
+          {
+            key: 'devices',
+            label: '网络设备台账',
+            children: (
+              <ProTable<Device>
+                actionRef={actionRef}
+                rowKey="id"
+                columns={columns}
+                search={{ labelWidth: 'auto' }}
+                toolBarRender={() => [
+                  <Button
+                    key="export"
+                    icon={<DownloadOutlined />}
+                    onClick={async () => {
+                      const f = lastFilterRef.current;
+                      const all = await fetchAllPages((page, pageSize) =>
+                        listDevices({ ...f, page, pageSize }),
+                      );
+                      downloadCsv(
+                        `hoptrace-devices-${Date.now()}.csv`,
+                        ['名称', '管理IP', '状态', '角色', '站点', '厂商', '型号', '版本', '序列号', 'CPU%', '内存%', '温度', '接入终端数'],
+                        all.map((d) => [
+                          d.name, d.mgmtIp, d.status, d.role, d.site, d.vendor, d.model, d.osVersion, d.serial,
+                          d.cpuUsage, d.memUsage, d.temperature, d.endpointCount,
+                        ]),
+                      );
+                    }}
+                  >
+                    导出 CSV
+                  </Button>,
+                  access.canWrite && (
+                    <Button key="add" type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
+                      手工添加设备
+                    </Button>
+                  ),
+                ]}
+                request={async (params) => {
+                  const f = {
+                    keyword: params.keyword,
+                    status: params.status,
+                    role: params.role,
+                    site: params.site,
+                  };
+                  lastFilterRef.current = f;
+                  const res = await listDevices({
+                    ...f,
+                    page: params.current,
+                    pageSize: params.pageSize,
+                  });
+                  return { data: res.items || [], total: Number(res.total || 0), success: true };
+                }}
+              />
+            ),
+          },
+          {
+            key: 'aps',
+            label: (
+              <Space>
+                <WifiOutlined />
+                无线 AP 台账 ({aps.length})
+              </Space>
+            ),
+            children: (
+              <Card>
+                <Table
+                  rowKey="id"
+                  loading={apLoading}
+                  size="small"
+                  dataSource={aps}
+                  columns={[
+                    { title: 'AP 名称', dataIndex: 'name', width: 170 },
+                    {
+                      title: '状态',
+                      dataIndex: 'status',
+                      width: 90,
+                      render: (s: string) => <Tag color={s === 'online' ? 'success' : 'error'}>{s}</Tag>,
+                    },
+                    { title: '所属 AC', dataIndex: 'acName', width: 150 },
+                    { title: 'IP / MAC', render: (_, r) => `${r.ip || '-'} / ${r.mac}` },
+                    { title: '型号 / 序列号', render: (_, r) => `${r.model || '-'} (${r.serial || '-'})` },
+                    { title: '在线终端数', dataIndex: 'clientCount', width: 100 },
+                    { title: '2.4G / 5G 信道', render: (_, r) => `CH ${r.channel2g || '-'} / CH ${r.channel5g || '-'}` },
+                    { title: '站点 / 分组', render: (_, r) => [r.site, r.groupName].filter(Boolean).join(' · ') || '-' },
+                  ]}
+                />
+              </Card>
+            ),
+          },
         ]}
-        request={async (params) => {
-          const res = await listDevices({
-            keyword: params.keyword,
-            status: params.status,
-            role: params.role,
-            site: params.site,
-            page: params.current,
-            pageSize: params.pageSize,
-          });
-          return { data: res.items || [], total: Number(res.total || 0), success: true };
-        }}
       />
 
       <ModalForm
@@ -245,7 +368,7 @@ const DevicesPage: React.FC = () => {
           allowClear
           showSearch
           options={siteOptions}
-          placeholder="请选择机房或办公区（可先在「机房与办公区」中新建）"
+          placeholder="请选择机房或办公区"
         />
         <ProFormText name="location" label="物理位置（机柜/楼层）" />
       </ModalForm>
@@ -255,13 +378,20 @@ const DevicesPage: React.FC = () => {
         open={!!editing}
         onOpenChange={(o) => !o && setEditing(null)}
         modalProps={{ destroyOnHidden: true }}
-        initialValues={editing ? {
-          name: editing.name,
-          credentialId: editing.credentialId !== '0' ? editing.credentialId : undefined,
-          role: editing.roleManual ? editing.role : undefined,
-          site: editing.site,
-          location: editing.location,
-        } : undefined}
+        initialValues={
+          editing
+            ? {
+                name: editing.name,
+                credentialId: editing.credentialId !== '0' ? editing.credentialId : undefined,
+                writeCredentialId:
+                  editing.writeCredentialId && editing.writeCredentialId !== '0' ? editing.writeCredentialId : undefined,
+                agentId: editing.agentId && editing.agentId !== '0' ? editing.agentId : undefined,
+                role: editing.roleManual ? editing.role : undefined,
+                site: editing.site,
+                location: editing.location,
+              }
+            : undefined
+        }
         onFinish={async (vals) => {
           if (!editing) return false;
           await updateDevice(editing.id, vals);
@@ -272,7 +402,21 @@ const DevicesPage: React.FC = () => {
         }}
       >
         <ProFormText name="name" label="设备名称" />
-        <ProFormSelect name="credentialId" label="SNMP 凭据" options={credOptions} />
+        <ProFormSelect name="credentialId" label="SNMP 读凭据" options={credOptions} />
+        <ProFormSelect
+          name="writeCredentialId"
+          label="管控写凭据（SSH / NETCONF / SNMP Set）"
+          allowClear
+          options={writeCredOptions}
+          placeholder="绑定设备专属写凭据"
+        />
+        <ProFormSelect
+          name="agentId"
+          label="远程采集器（留空由中心直采）"
+          allowClear
+          options={agentOptions}
+          placeholder="跨分支采集时选择远程 Agent"
+        />
         <ProFormSelect
           name="role"
           label="手工指定角色（留空恢复自动判定）"
@@ -285,98 +429,243 @@ const DevicesPage: React.FC = () => {
           allowClear
           showSearch
           options={siteOptions}
-          placeholder="请选择机房或办公区"
         />
         <ProFormText name="location" label="物理位置（机柜/楼层）" />
       </ModalForm>
 
       <Drawer
         title={detail ? `${detail.name || detail.mgmtIp} (${detail.model || detail.vendor})` : ''}
-        width={900}
+        width={960}
         open={!!detail}
         onClose={() => setDetail(null)}
       >
         {detail && (
-          <>
-            <Descriptions bordered size="small" column={2} style={{ marginBottom: 16 }}>
-              <Descriptions.Item label="管理 IP">{detail.mgmtIp || '-'}</Descriptions.Item>
-              <Descriptions.Item label="底盘 MAC">{detail.chassisMac || '-'}</Descriptions.Item>
-              <Descriptions.Item label="厂商 / 型号">{`${detail.vendor} ${detail.model}`}</Descriptions.Item>
-              <Descriptions.Item label="系统版本">{detail.osVersion || '-'}</Descriptions.Item>
-              <Descriptions.Item label="序列号">{detail.serial || '-'}</Descriptions.Item>
-              <Descriptions.Item label="运行时长">{fmtUptime(detail.uptimeSeconds)}</Descriptions.Item>
-              <Descriptions.Item label="硬件状态">
-                CPU {detail.cpuUsage}% / 内存 {detail.memUsage}% / 温度 {detail.temperature}°C
-              </Descriptions.Item>
-              <Descriptions.Item label="最近采集">{fmtUnix(detail.lastPollAt)}</Descriptions.Item>
-              <Descriptions.Item label="sysDescr" span={2}>
-                {detail.sysDescr || '-'}
-              </Descriptions.Item>
-              {detail.lastError && (
-                <Descriptions.Item label="最近错误" span={2}>
-                  <span style={{ color: '#ff4d4f' }}>{detail.lastError}</span>
-                </Descriptions.Item>
-              )}
-            </Descriptions>
+          <Tabs
+            items={[
+              {
+                key: 'interfaces',
+                label: `接口面板与 DOM/PoE/STP (${ifaces.length})`,
+                children: (
+                  <>
+                    <Descriptions bordered size="small" column={2} style={{ marginBottom: 16 }}>
+                      <Descriptions.Item label="管理 IP">{detail.mgmtIp || '-'}</Descriptions.Item>
+                      <Descriptions.Item label="底盘 MAC">{detail.chassisMac || '-'}</Descriptions.Item>
+                      <Descriptions.Item label="厂商 / 型号">{`${detail.vendor} ${detail.model}`}</Descriptions.Item>
+                      <Descriptions.Item label="系统版本">{detail.osVersion || '-'}</Descriptions.Item>
+                      <Descriptions.Item label="序列号">{detail.serial || '-'}</Descriptions.Item>
+                      <Descriptions.Item label="运行时长">{fmtUptime(detail.uptimeSeconds)}</Descriptions.Item>
+                      <Descriptions.Item label="硬件与 Ping">
+                        CPU {detail.cpuUsage}% / 内存 {detail.memUsage}% / 温度 {detail.temperature}°C
+                        {detail.pingRttMs ? ` · Ping ${detail.pingRttMs.toFixed(1)}ms` : ''}
+                      </Descriptions.Item>
+                      <Descriptions.Item label="PoE 供电预算">
+                        {detail.poeBudgetW ? `${detail.poeUsedW || 0}W / ${detail.poeBudgetW}W` : '-'}
+                      </Descriptions.Item>
+                    </Descriptions>
 
-            <Card size="small" style={{ marginBottom: 16 }}>
-              <DevicePortPanel
-                device={detail}
-                interfaces={ifaces}
-                onBoardsSaved={(updated) => {
-                  setDetail(updated);
-                  actionRef.current?.reload();
-                }}
-              />
-            </Card>
+                    <Card size="small" style={{ marginBottom: 16 }}>
+                      <DevicePortPanel
+                        device={detail}
+                        interfaces={ifaces}
+                        onBoardsSaved={(updated) => {
+                          setDetail(updated);
+                          actionRef.current?.reload();
+                        }}
+                      />
+                    </Card>
 
-            <Table
-              rowKey="id"
-              size="small"
-              loading={ifLoading}
-              pagination={{ pageSize: 15 }}
-              dataSource={ifaces}
-              columns={[
-                { title: '接口名', dataIndex: 'name', width: 190 },
-                {
-                  title: '状态',
-                  dataIndex: 'operStatus',
-                  width: 80,
-                  render: (v: string) => <Badge status={v === 'up' ? 'success' : 'error'} text={v} />,
-                },
-                {
-                  title: '类别',
-                  dataIndex: 'kind',
-                  width: 110,
-                  render: (v: string) => {
-                    const m = IF_KIND_META[v] || { label: v, color: 'default' };
-                    return <Tag color={m.color}>{m.label}</Tag>;
-                  },
-                },
-                { title: '速率(Mbps)', dataIndex: 'speedMbps', width: 95 },
-                {
-                  title: '实时流量 / 利用率',
-                  width: 175,
-                  render: (_, it) =>
-                    Number(it.inBps || 0) > 0 || Number(it.outBps || 0) > 0
-                      ? `↓${fmtBps(it.inBps)} / ↑${fmtBps(it.outBps)} (${it.utilizationPct || 0}%)`
-                      : '-',
-                },
-                {
-                  title: '错包(入/出)',
-                  width: 95,
-                  render: (_, it) =>
-                    Number(it.inErrors || 0) > 0 || Number(it.outErrors || 0) > 0
-                      ? <Tag color="error">{`${it.inErrors || 0}/${it.outErrors || 0}`}</Tag>
-                      : '0/0',
-                },
-                { title: '学习MAC', dataIndex: 'macCount', width: 80 },
-                { title: 'LLDP 邻居', dataIndex: 'neighbor', render: (v) => v || '-' },
-              ]}
-            />
-          </>
+                    <Table
+                      rowKey="id"
+                      size="small"
+                      loading={ifLoading}
+                      pagination={{ pageSize: 15 }}
+                      dataSource={ifaces}
+                      columns={[
+                        { title: '接口名', dataIndex: 'name', width: 150 },
+                        {
+                          title: '状态 / STP',
+                          width: 115,
+                          render: (_, it) => (
+                            <Space size={4}>
+                              <Badge status={it.operStatus === 'up' ? 'success' : 'error'} text={it.operStatus} />
+                              {it.stpState && it.stpState !== 'forwarding' && (
+                                <Tag color="volcano">{it.stpState}</Tag>
+                              )}
+                            </Space>
+                          ),
+                        },
+                        {
+                          title: '类别',
+                          dataIndex: 'kind',
+                          width: 95,
+                          render: (v: string) => {
+                            const m = IF_KIND_META[v] || { label: v, color: 'default' };
+                            return <Tag color={m.color}>{m.label}</Tag>;
+                          },
+                        },
+                        {
+                          title: '流量 / 利用率',
+                          width: 165,
+                          render: (_, it) =>
+                            Number(it.inBps || 0) > 0 || Number(it.outBps || 0) > 0
+                              ? `↓${fmtBps(it.inBps)} / ↑${fmtBps(it.outBps)} (${it.utilizationPct || 0}%)`
+                              : '-',
+                        },
+                        {
+                          title: '光模块 DOM / PoE',
+                          width: 170,
+                          render: (_, it) => (
+                            <Space size={4} wrap>
+                              {it.opticalPresent && (
+                                <Tag color={(it.opticalRxDbm || 0) < -20 ? 'error' : 'cyan'}>
+                                  Rx {it.opticalRxDbm?.toFixed(1)}dBm
+                                </Tag>
+                              )}
+                              {it.poePowerW && it.poePowerW > 0 ? (
+                                <Tag color="gold">PoE {it.poePowerW.toFixed(1)}W</Tag>
+                              ) : null}
+                            </Space>
+                          ),
+                        },
+                        { title: 'LLDP 邻居', dataIndex: 'neighbor', ellipsis: true, render: (v) => v || '-' },
+                        {
+                          title: '操作',
+                          width: 120,
+                          render: (_, it) => (
+                            <Space size="small">
+                              <a onClick={() => openIfMetrics(it)}>
+                                <LineChartOutlined /> 趋势
+                              </a>
+                              {access.canWrite && it.poePowerW && it.poePowerW > 0 ? (
+                                <Popconfirm
+                                  title={`确认提交 ${it.name} 远程 PoE 断电重启工单？`}
+                                  onConfirm={async () => {
+                                    await createControlAction({
+                                      action: 'poe_reset',
+                                      deviceId: detail.id,
+                                      ifIndex: it.ifIndex,
+                                      protocol: 'ssh',
+                                      reason: `远程重启 PoE 端口 ${it.name}`,
+                                    });
+                                    message.success('已提交 PoE 重启审批单');
+                                  }}
+                                >
+                                  <a style={{ color: '#fa8c16' }}>PoE重启</a>
+                                </Popconfirm>
+                              ) : null}
+                            </Space>
+                          ),
+                        },
+                      ]}
+                    />
+                  </>
+                ),
+              },
+              {
+                key: 'metrics',
+                label: '性能与 Ping 监控曲线',
+                children: (
+                  <Space direction="vertical" size="large" style={{ width: '100%' }}>
+                    <Card size="small">
+                      <MetricSparkChart
+                        title="CPU / 内存 / 温度历史趋势"
+                        data={devMetrics}
+                        series={[
+                          { key: 'cpuUsage', label: 'CPU', color: '#1677ff', unit: '%' },
+                          { key: 'memUsage', label: '内存', color: '#722ed1', unit: '%' },
+                          { key: 'temperature', label: '温度', color: '#fa8c16', unit: '°C' },
+                        ]}
+                      />
+                    </Card>
+                    <Card size="small">
+                      <MetricSparkChart
+                        title="ICMP Ping 延迟与丢包率"
+                        data={devMetrics}
+                        series={[
+                          { key: 'pingRttMs', label: 'RTT 延迟', color: '#13c2c2', unit: 'ms' },
+                          { key: 'pingLossPct', label: '丢包率', color: '#ff4d4f', unit: '%' },
+                        ]}
+                      />
+                    </Card>
+                  </Space>
+                ),
+              },
+              {
+                key: 'l3',
+                label: `路由表 (${routes.length}) & VRRP (${vrrpList.length})`,
+                children: (
+                  <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+                    {vrrpList.length > 0 && (
+                      <Card size="small" title="VRRP / 双机高可用状态">
+                        <Table
+                          rowKey={(r) => `${r.vrid}-${r.ifIndex}`}
+                          size="small"
+                          pagination={false}
+                          dataSource={vrrpList}
+                          columns={[
+                            { title: 'VRID', dataIndex: 'vrid', width: 80 },
+                            { title: '接口', dataIndex: 'ifName', width: 140 },
+                            {
+                              title: '状态',
+                              dataIndex: 'state',
+                              width: 100,
+                              render: (s: string) => <Tag color={s === 'master' ? 'success' : 'processing'}>{s}</Tag>,
+                            },
+                            { title: '虚拟 IP', dataIndex: 'virtualIp', width: 150 },
+                            { title: '优先级', dataIndex: 'priority', width: 90 },
+                          ]}
+                        />
+                      </Card>
+                    )}
+                    <Card size="small" title="三层路由表">
+                      <Table
+                        rowKey={(r, i) => `${r.destCidr}-${r.nextHop}-${i}`}
+                        size="small"
+                        pagination={{ pageSize: 15 }}
+                        dataSource={routes}
+                        columns={[
+                          { title: '目标网段', dataIndex: 'destCidr', width: 170 },
+                          { title: '下一跳', dataIndex: 'nextHop', width: 150 },
+                          { title: '出接口', dataIndex: 'ifName', width: 150 },
+                          { title: '协议', dataIndex: 'protocol', width: 100, render: (p: string) => <Tag>{p}</Tag> },
+                          { title: '开销 Metric', dataIndex: 'metric', width: 100 },
+                        ]}
+                      />
+                    </Card>
+                  </Space>
+                ),
+              },
+            ]}
+          />
         )}
       </Drawer>
+
+      <Modal
+        title={metricIf ? `接口历史流量与错包：${detail?.name} · ${metricIf.name}` : '接口趋势'}
+        open={!!metricIf}
+        footer={null}
+        width={720}
+        onCancel={() => setMetricIf(null)}
+      >
+        <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+          <MetricSparkChart
+            title="入/出方向吞吐量 (Mbps)"
+            data={ifChartRows}
+            series={[
+              { key: 'inMbps', label: '入速率', color: '#1677ff', unit: ' Mbps' },
+              { key: 'outMbps', label: '出速率', color: '#52c41a', unit: ' Mbps' },
+            ]}
+          />
+          <MetricSparkChart
+            title="带宽利用率 (%) 与错包数"
+            data={ifChartRows}
+            series={[
+              { key: 'util', label: '利用率', color: '#fa8c16', unit: '%' },
+              { key: 'errors', label: '总错包', color: '#ff4d4f' },
+            ]}
+          />
+        </Space>
+      </Modal>
     </PageContainer>
   );
 };

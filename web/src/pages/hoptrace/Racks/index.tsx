@@ -48,6 +48,7 @@ import {
   deleteRack,
   type Device,
   type Endpoint,
+  fetchAllPages,
   getRackScene,
   listDevices,
   listEndpoints,
@@ -104,15 +105,15 @@ const RacksPage: React.FC = () => {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [sRes, dRes, eRes, scRes] = await Promise.all([
+      const [sRes, devs, eps, scRes] = await Promise.all([
         listSites(),
-        listDevices({ page: 1, pageSize: 500 }),
-        listEndpoints({ page: 1, pageSize: 500 }),
+        fetchAllPages((page, pageSize) => listDevices({ page, pageSize })),
+        fetchAllPages((page, pageSize) => listEndpoints({ page, pageSize })),
         getRackScene(siteId ? { siteId } : undefined),
       ]);
       setSites(sRes.items || []);
-      setAllDevices(dRes.items || []);
-      setAllEndpoints(eRes.items || []);
+      setAllDevices(devs);
+      setAllEndpoints(eps);
       setScene({
         racks: scRes.racks || [],
         devices: scRes.devices || [],

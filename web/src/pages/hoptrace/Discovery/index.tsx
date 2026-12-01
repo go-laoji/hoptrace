@@ -8,6 +8,7 @@ import {
   ProFormSelect,
   ProFormText,
 } from '@ant-design/pro-components';
+import { useAccess } from '@umijs/max';
 import { Button, Col, Form, Input, message, Modal, Popconfirm, Progress, Row, Select, Space, Switch, Table, Tag } from 'antd';
 import React, { useEffect, useState } from 'react';
 import {
@@ -25,6 +26,7 @@ import {
 import { fmtUnix } from '../constants';
 
 const DiscoveryPage: React.FC = () => {
+  const access = useAccess();
   const [creds, setCreds] = useState<Credential[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
   const [jobs, setJobs] = useState<DiscoveryJob[]>([]);
@@ -110,9 +112,11 @@ const DiscoveryPage: React.FC = () => {
     <PageContainer
       title="自动发现与 SNMP 凭据"
       extra={[
-        <Button key="demo" onClick={fillDemo}>
-          一键填入模拟网络种子 (10.255.0.1)
-        </Button>,
+        access.canWrite && (
+          <Button key="demo" onClick={fillDemo}>
+            一键填入模拟网络种子 (10.255.0.1)
+          </Button>
+        ),
         <Button key="refresh" icon={<ReloadOutlined />} loading={loading} onClick={load}>
           刷新
         </Button>,
@@ -169,17 +173,19 @@ const DiscoveryPage: React.FC = () => {
           <ProCard
             title="SNMP 凭据库（AES-GCM 加密存储）"
             extra={
-              <Button
-                type="primary"
-                size="small"
-                icon={<PlusOutlined />}
-                onClick={() => {
-                  setEditingCred(null);
-                  setCredModal(true);
-                }}
-              >
-                新建凭据
-              </Button>
+              access.canWrite && (
+                <Button
+                  type="primary"
+                  size="small"
+                  icon={<PlusOutlined />}
+                  onClick={() => {
+                    setEditingCred(null);
+                    setCredModal(true);
+                  }}
+                >
+                  新建凭据
+                </Button>
+              )
             }
           >
             <Table
@@ -208,28 +214,31 @@ const DiscoveryPage: React.FC = () => {
                 {
                   title: '操作',
                   width: 110,
-                  render: (_, r) => (
-                    <Space>
-                      <a
-                        onClick={() => {
-                          setEditingCred(r);
-                          setCredModal(true);
-                        }}
-                      >
-                        编辑
-                      </a>
-                      <Popconfirm
-                        title="确认删除该凭据？"
-                        onConfirm={async () => {
-                          await deleteCredential(r.id);
-                          message.success('已删除');
-                          load();
-                        }}
-                      >
-                        <a style={{ color: '#ff4d4f' }}>删除</a>
-                      </Popconfirm>
-                    </Space>
-                  ),
+                  render: (_, r) =>
+                    access.canWrite ? (
+                      <Space>
+                        <a
+                          onClick={() => {
+                            setEditingCred(r);
+                            setCredModal(true);
+                          }}
+                        >
+                          编辑
+                        </a>
+                        <Popconfirm
+                          title="确认删除该凭据？"
+                          onConfirm={async () => {
+                            await deleteCredential(r.id);
+                            message.success('已删除');
+                            load();
+                          }}
+                        >
+                          <a style={{ color: '#ff4d4f' }}>删除</a>
+                        </Popconfirm>
+                      </Space>
+                    ) : (
+                      '-'
+                    ),
                 },
               ]}
             />

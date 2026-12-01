@@ -10,7 +10,7 @@ import {
   ProTable,
   StatisticCard,
 } from '@ant-design/pro-components';
-import { history } from '@umijs/max';
+import { history, useAccess } from '@umijs/max';
 import { Badge, Button, Card, Drawer, message, Popconfirm, Select, Space, Table, Tag } from 'antd';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -18,6 +18,7 @@ import {
   createSite,
   deleteSite,
   type Device,
+  fetchAllPages,
   listDevices,
   listSites,
   type Site,
@@ -33,6 +34,7 @@ function parseCidrs(raw?: string): string[] {
 }
 
 const SitesPage: React.FC = () => {
+  const access = useAccess();
   const actionRef = useRef<ActionType>(null);
   const [sites, setSites] = useState<Site[]>([]);
   const [allDevices, setAllDevices] = useState<Device[]>([]);
@@ -44,12 +46,12 @@ const SitesPage: React.FC = () => {
 
   const loadSummary = useCallback(async () => {
     try {
-      const [sRes, dRes] = await Promise.all([
+      const [sRes, devs] = await Promise.all([
         listSites(),
-        listDevices({ page: 1, pageSize: 500 }),
+        fetchAllPages((page, pageSize) => listDevices({ page, pageSize })),
       ]);
       setSites(sRes.items || []);
-      setAllDevices(dRes.items || []);
+      setAllDevices(devs);
     } catch {
       // ignore
     }
@@ -234,14 +236,16 @@ const SitesPage: React.FC = () => {
         search={{ labelWidth: 'auto' }}
         pagination={false}
         toolBarRender={() => [
-          <Button
-            key="add"
-            type="primary"
-            icon={<PlusOutlined />}
-            onClick={() => setCreateOpen(true)}
-          >
-            新建机房 / 办公区
-          </Button>,
+          access.canWrite && (
+            <Button
+              key="add"
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => setCreateOpen(true)}
+            >
+              新建机房 / 办公区
+            </Button>
+          ),
         ]}
         request={async (params) => {
           const res = await listSites({

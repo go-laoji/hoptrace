@@ -45,8 +45,10 @@ const ACTION_META: Record<string, { label: string; color: string }> = {
   undo_shutdown_port: { label: '启用端口', color: 'green' },
   set_port_vlan: { label: '修改端口 VLAN', color: 'blue' },
   set_port_desc: { label: '修改端口描述', color: 'cyan' },
+  poe_reset: { label: 'PoE 远程重启', color: 'gold' },
   block_endpoint: { label: '封禁终端(黑洞MAC)', color: 'red' },
   unblock_endpoint: { label: '解封终端', color: 'lime' },
+  unblock: { label: '解封终端', color: 'lime' },
 };
 
 const CTRL_STATUS_META: Record<string, { label: string; color: string }> = {
@@ -367,7 +369,8 @@ const ControlPage: React.FC = () => {
           label="下发通道"
           options={[
             { label: 'NETCONF (SSH 830，优先)', value: 'netconf' },
-            { label: 'SSH CLI (兜底)', value: 'ssh' },
+            { label: 'SSH CLI (多厂商方言)', value: 'ssh' },
+            { label: 'SNMP Set (IF-MIB 跨厂商端口开关)', value: 'snmp' },
           ]}
         />
         <ProFormText name="paramValue" label="动作参数（如目标 VLAN ID 或端口描述）" />
@@ -419,6 +422,7 @@ const ControlPage: React.FC = () => {
           options={[
             { label: 'NETCONF (830)', value: 'netconf' },
             { label: 'SSH CLI (22)', value: 'ssh' },
+            { label: 'SNMP Set (161)', value: 'snmp' },
           ]}
         />
         <ProFormDigit name="port" label="端口" fieldProps={{ precision: 0 }} />
