@@ -158,6 +158,7 @@ type Device struct {
 	HAGroup           string
 	PingRttMs         float64
 	PingLossPct       float64
+	PollPaused        bool // true: 暂停后台自动轮询
 }
 
 // DeviceBoard 设备背板/插槽板卡定义。

@@ -209,6 +209,8 @@ type DeviceUpdatePatch struct {
 	WriteCredentialSpecified bool
 	AgentID                  uint
 	AgentSpecified           bool
+	PollPaused               bool
+	PollPausedSpecified      bool
 }
 
 // Update 更新名称/凭据/角色/站点/写凭据/远程 Agent。role 为空表示恢复自动判定。
@@ -247,6 +249,9 @@ func (uc *DeviceUsecase) Update(ctx context.Context, id uint, name string, crede
 		}
 		if p.AgentSpecified {
 			d.AgentID = p.AgentID
+		}
+		if p.PollPausedSpecified {
+			d.PollPaused = p.PollPaused
 		}
 	}
 	if err := uc.repo.Update(ctx, d); err != nil {
@@ -559,7 +564,7 @@ func (uc *PollUsecase) RunDue(ctx context.Context) (int, error) {
 	now := time.Now()
 	var due []uint
 	for _, d := range devs {
-		if !d.Managed {
+		if !d.Managed || d.PollPaused {
 			continue
 		}
 		if d.LastPollAt == nil || now.Sub(*d.LastPollAt) >= uc.opts.PollInterval {

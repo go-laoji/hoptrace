@@ -10,7 +10,7 @@ import {
   ProTable,
 } from '@ant-design/pro-components';
 import { useAccess } from '@umijs/max';
-import { Badge, Button, Card, Descriptions, Drawer, Modal, message, Popconfirm, Space, Table, Tabs, Tag } from 'antd';
+import { Badge, Button, Card, Descriptions, Drawer, Modal, message, Popconfirm, Space, Switch, Table, Tabs, Tag } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
 import DevicePortPanel from '@/components/DevicePortPanel';
 import MetricSparkChart from '@/components/MetricSparkChart';
@@ -65,6 +65,7 @@ const DevicesPage: React.FC = () => {
   const [vrrpList, setVrrpList] = useState<VrrpGroup[]>([]);
   const [ifLoading, setIfLoading] = useState(false);
   const [pollingId, setPollingId] = useState<string | null>(null);
+  const [togglingPauseId, setTogglingPauseId] = useState<string | null>(null);
 
   const [metricIf, setMetricIf] = useState<DeviceInterface | null>(null);
   const [ifMetrics, setIfMetrics] = useState<InterfaceMetricPoint[]>([]);
@@ -117,6 +118,25 @@ const DevicesPage: React.FC = () => {
     }
   };
 
+  const handleTogglePollPaused = async (d: Device, nextPaused: boolean) => {
+    setTogglingPauseId(d.id);
+    try {
+      await updateDevice(d.id, {
+        name: d.name,
+        credentialId: d.credentialId,
+        role: d.roleManual ? d.role : '',
+        site: d.site,
+        location: d.location,
+        pollPaused: nextPaused,
+        pollPausedSpecified: true,
+      });
+      message.success(nextPaused ? `已暂停 ${d.name || d.mgmtIp} 的后台自动轮询` : `已恢复 ${d.name || d.mgmtIp} 的后台自动轮询`);
+      actionRef.current?.reload();
+    } finally {
+      setTogglingPauseId(null);
+    }
+  };
+
   const agentNameById = React.useMemo(() => {
     const m: Record<string, string> = {};
     for (const a of agents) m[a.id] = a.name;
@@ -138,6 +158,7 @@ const DevicesPage: React.FC = () => {
         <Space>
           <a onClick={() => openDetail(r)}>{r.name || r.mgmtIp}</a>
           {!r.managed && <Tag>未纳管占位</Tag>}
+          {r.pollPaused && <Tag color="default">已暂停轮询</Tag>}
           {r.stackMembers > 1 && <Tag color="cyan">堆叠×{r.stackMembers}</Tag>}
           {r.haRole && <Tag color="purple">HA:{r.haRole}</Tag>}
         </Space>
@@ -211,6 +232,26 @@ const DevicesPage: React.FC = () => {
     },
     { title: '接口', dataIndex: 'interfaceCount', search: false, width: 65 },
     { title: '终端', dataIndex: 'endpointCount', search: false, width: 65 },
+    {
+      title: '自动轮询',
+      dataIndex: 'pollPaused',
+      search: false,
+      width: 90,
+      render: (_, r) =>
+        r.managed ? (
+          <Switch
+            size="small"
+            checked={!r.pollPaused}
+            loading={togglingPauseId === r.id}
+            disabled={!access.canWrite}
+            checkedChildren="开"
+            unCheckedChildren="停"
+            onChange={(checked) => handleTogglePollPaused(r, !checked)}
+          />
+        ) : (
+          '-'
+        ),
+    },
     {
       title: '操作',
       valueType: 'option',

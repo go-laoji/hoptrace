@@ -70,6 +70,8 @@ func (s *DeviceService) UpdateDevice(ctx context.Context, req *v1.UpdateDeviceRe
 			WriteCredentialSpecified: req.GetWriteCredentialSpecified(),
 			AgentID:                  uint(req.GetAgentId()),
 			AgentSpecified:           req.GetAgentSpecified(),
+			PollPaused:               req.GetPollPaused(),
+			PollPausedSpecified:      req.GetPollPausedSpecified(),
 		})
 	if err != nil {
 		return nil, err
@@ -307,5 +309,6 @@ func toProtoDevice(d *biz.Device) *v1.Device {
 		HaGroup:           d.HAGroup,
 		PingRttMs:         d.PingRttMs,
 		PingLossPct:       d.PingLossPct,
+		PollPaused:        d.PollPaused,
 	}
 }

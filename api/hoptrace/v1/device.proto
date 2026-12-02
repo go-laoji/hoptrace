@@ -122,6 +122,7 @@ message Device {
   string ha_group = 43;
   double ping_rtt_ms = 44;
   double ping_loss_pct = 45;
+  bool poll_paused = 46; // true: 暂停后台自动轮询(仍支持手动单次轮询)
 }
 
 message ListDevicesRequest {
@@ -163,6 +164,8 @@ message UpdateDeviceRequest {
   bool write_credential_specified = 8;
   int64 agent_id = 9;
   bool agent_specified = 10;
+  bool poll_paused = 11;
+  bool poll_paused_specified = 12;
 }
 message DeleteDeviceRequest {
   int64 id = 1;

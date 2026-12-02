@@ -3304,6 +3304,8 @@ components:
                 pingLossPct:
                     type: number
                     format: double
+                pollPaused:
+                    type: boolean
         hoptrace.v1.DeviceBoard:
             type: object
             properties:
@@ -5143,6 +5145,10 @@ components:
                 agentId:
                     type: string
                 agentSpecified:
+                    type: boolean
+                pollPaused:
+                    type: boolean
+                pollPausedSpecified:
                     type: boolean
         hoptrace.v1.UpdateEndpointRequest:
             type: object

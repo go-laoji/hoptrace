@@ -151,6 +151,7 @@ export interface Device {
   haGroup?: string;
   pingRttMs?: number;
   pingLossPct?: number;
+  pollPaused?: boolean;
 }
 
 export interface DeviceInterface {
@@ -365,6 +366,8 @@ export const updateDevice = (
     writeCredentialSpecified?: boolean;
     agentId?: string | number;
     agentSpecified?: boolean;
+    pollPaused?: boolean;
+    pollPausedSpecified?: boolean;
   },
 ) =>
   request<Device>(`/api/v1/devices/${id}`, {

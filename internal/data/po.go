@@ -147,6 +147,7 @@ type DevicePO struct {
 	HAGroup           string `gorm:"size:64"`
 	PingRttMs         float64
 	PingLossPct       float64
+	PollPaused        bool
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
 }
@@ -466,6 +467,7 @@ func deviceToPO(d *biz.Device) *DevicePO {
 		HAGroup:           d.HAGroup,
 		PingRttMs:         d.PingRttMs,
 		PingLossPct:       d.PingLossPct,
+		PollPaused:        d.PollPaused,
 		CreatedAt:         d.CreatedAt,
 	}
 }
@@ -490,6 +492,7 @@ func deviceToBiz(p *DevicePO) *biz.Device {
 		HAGroup:           p.HAGroup,
 		PingRttMs:         p.PingRttMs,
 		PingLossPct:       p.PingLossPct,
+		PollPaused:        p.PollPaused,
 		CreatedAt:         p.CreatedAt,
 	}
 }
