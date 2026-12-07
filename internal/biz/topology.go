@@ -10,6 +10,14 @@ import (
 	"hoptrace/internal/pkg/oui"
 )
 
+// isVirtualRouterMAC 判断是否为 VRRP/HSRP 虚拟网关 MAC,避免将漂移虚 MAC 归属到单台设备。
+func isVirtualRouterMAC(mac string) bool {
+	lm := strings.ToLower(mac)
+	return strings.HasPrefix(lm, "00:00:5e:00:01:") ||
+		strings.HasPrefix(lm, "00:00:0c:07:ac:") ||
+		strings.HasPrefix(lm, "00:00:0c:9f:f")
+}
+
 // lldpRemSysCapEnabled 首字节位定义(IEEE 802.1AB)
 const (
 	capRepeater = 0x40
@@ -155,6 +163,24 @@ func BuildTopology(in TopoInput) *TopoResult {
 		}
 		setIdx(nameIdx, strings.ToLower(d.SysName), d)
 		setIdx(nameIdx, strings.ToLower(d.Name), d)
+	}
+	// 通过 ARP 反补设备的三层/Vlanif MAC:
+	// 华为 S9300/S9312 等核心交换机的 Vlanif 口 MAC 常与底盘/物理口 MAC 不同,
+	// 而 interfaces 表仅存物理口与聚合口,导致下级交换机 FDB 中学到的核心 Vlanif MAC 无法归属到核心设备。
+	// 优先采信设备自身上报的本地 ARP(a.DeviceID == d.ID),再由对端 ARP 补全。
+	for _, pass := range []bool{true, false} {
+		for _, a := range in.Arp {
+			d := ipIdx[a.IP]
+			if d == nil || !d.Managed {
+				continue
+			}
+			if pass && a.DeviceID != d.ID {
+				continue
+			}
+			if mac := NormalizeMAC(a.MAC); ValidEndpointMAC(mac) && !isVirtualRouterMAC(mac) {
+				setIdx(macIdx, mac, d)
+			}
+		}
 	}
 
 	// 占位设备若与已纳管设备身份重复,则标记为过期

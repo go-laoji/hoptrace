@@ -383,3 +383,80 @@ func TestBuildTopologyL3ARPAndFDBInference(t *testing.T) {
 		}
 	})
 }
+
+func TestBuildTopologyFDBInferenceViaVlanifMAC(t *testing.T) {
+	// 模拟华为 S9312 核心(hx-01)与 S5700(140.101) / S9306(140.100) 无 LLDP 时,
+	// 核心与汇聚均以 Vlanif MAC(区别于 ChassisMAC)通信, 通过 ARP 反补设备 MAC 后 FDB 双向推断链路。
+	devs := []*Device{
+		{ID: 1, Name: "hx-01", Managed: true, Family: FamilySwitch, MgmtIP: "192.168.140.254", IPs: []string{"192.168.140.254"}, ChassisMAC: "fc:e3:3c:ad:0b:a0"},
+		{ID: 3, Name: "140.101", Managed: true, Family: FamilySwitch, MgmtIP: "192.168.140.101", IPs: []string{"192.168.140.101"}, ChassisMAC: "68:8f:84:01:ad:c8"},
+		{ID: 40, Name: "9306", Managed: true, Family: FamilySwitch, MgmtIP: "192.168.140.100", IPs: []string{"192.168.140.100"}, ChassisMAC: "04:f9:38:a3:a5:a0"},
+	}
+	ifs := []*Interface{
+		{DeviceID: 1, IfIndex: 141, Name: "GigabitEthernet12/1/8", IfType: 6, OperStatus: "up", MAC: "fc:e3:3c:ad:0b:a0"},
+		{DeviceID: 1, IfIndex: 166, Name: "Eth-Trunk2", IfType: 161, OperStatus: "up", MAC: "fc:e3:3c:ad:0b:a0"},
+		{DeviceID: 3, IfIndex: 53, Name: "GigabitEthernet0/0/49", IfType: 6, OperStatus: "up", MAC: "68:8f:84:01:ad:c8"},
+		{DeviceID: 40, IfIndex: 174, Name: "Eth-Trunk1", IfType: 161, OperStatus: "up", MAC: "04:f9:38:a3:a5:a0"},
+	}
+	arp := []ArpEntry{
+		// hx-01 的 Vlanif140 MAC 为 :a6 (区别于底盘 :a0)
+		{DeviceID: 1, IfIndex: 18, IP: "192.168.140.254", MAC: "fc:e3:3c:ad:0b:a6"},
+		{DeviceID: 3, IfIndex: 57, IP: "192.168.140.254", MAC: "fc:e3:3c:ad:0b:a6"},
+		// 9306 的 Vlanif140 MAC 为 :a6 (区别于底盘 :a0)
+		{DeviceID: 40, IfIndex: 117, IP: "192.168.140.100", MAC: "04:f9:38:a3:a5:a6"},
+		{DeviceID: 1, IfIndex: 18, IP: "192.168.140.100", MAC: "04:f9:38:a3:a5:a6"},
+		// VRRP 虚 MAC 不应归属到单台设备
+		{DeviceID: 3, IfIndex: 57, IP: "192.168.140.254", MAC: "00:00:5e:00:01:01"},
+	}
+	fdb := []FdbEntry{
+		{DeviceID: 1, IfIndex: 141, VLAN: 140, MAC: "68:8f:84:01:ad:c8"},
+		{DeviceID: 3, IfIndex: 53, VLAN: 140, MAC: "fc:e3:3c:ad:0b:a6"},
+		{DeviceID: 1, IfIndex: 166, VLAN: 140, MAC: "04:f9:38:a3:a5:a6"},
+		{DeviceID: 40, IfIndex: 174, VLAN: 140, MAC: "fc:e3:3c:ad:0b:a6"},
+	}
+
+	res := BuildTopology(TopoInput{Devices: devs, Interfaces: ifs, Fdb: fdb, Arp: arp, Now: time.Now()})
+	if len(res.Links) != 2 {
+		t.Fatalf("expected 2 inferred FDB links via Vlanif MACs, got %d: %+v", len(res.Links), res.Links)
+	}
+	got := map[string]bool{}
+	for _, l := range res.Links {
+		if l.Kind != "fdb" {
+			t.Errorf("expected fdb link, got %+v", l)
+		}
+		got[l.Key] = true
+	}
+	if !got["1:141|3:53"] || !got["1:166|40:174"] {
+		t.Fatalf("unexpected inferred link keys: %+v", got)
+	}
+	if res.IfInfos[IfKey{3, 53}].Kind != IfKindUplink || res.IfInfos[IfKey{40, 174}].Kind != IfKindUplink {
+		t.Errorf("inferred uplink ports should be marked uplink: %+v", res.IfInfos)
+	}
+}
+
+func TestComputeEndpointChangesExcludesVlanifMAC(t *testing.T) {
+	now := time.Now()
+	devs := []*Device{
+		{ID: 1, Name: "hx-01", Managed: true, Status: StatusOnline, MgmtIP: "192.168.140.254", IPs: []string{"192.168.140.254", "10.10.10.254"}, ChassisMAC: "fc:e3:3c:ad:0b:a0"},
+		{ID: 3, Name: "140.101", Managed: true, Status: StatusOnline, MgmtIP: "192.168.140.101", ChassisMAC: "68:8f:84:01:ad:c8"},
+	}
+	ifs := []*Interface{
+		{DeviceID: 3, IfIndex: 53, Name: "GigabitEthernet0/0/49", Kind: IfKindEdge, MACCount: 2},
+	}
+	changes := ComputeEndpointChanges(EndpointInput{
+		Devices:    devs,
+		Interfaces: ifs,
+		Fdb: []FdbEntry{
+			{DeviceID: 3, IfIndex: 53, VLAN: 140, MAC: "fc:e3:3c:ad:0b:a6"}, // hx-01 Vlanif MAC
+			{DeviceID: 3, IfIndex: 53, VLAN: 140, MAC: "aa:bb:cc:dd:ee:ff"}, // 真实终端
+		},
+		Arp: []ArpEntry{
+			{DeviceID: 1, IfIndex: 18, IP: "192.168.140.254", MAC: "fc:e3:3c:ad:0b:a6"},
+			{DeviceID: 1, IfIndex: 18, IP: "10.10.10.99", MAC: "aa:bb:cc:dd:ee:ff"},
+		},
+		Now: now,
+	})
+	if len(changes) != 1 || changes[0].Endpoint.MAC != "aa:bb:cc:dd:ee:ff" {
+		t.Fatalf("expected only real endpoint aa:bb:cc:dd:ee:ff, got %+v", changes)
+	}
+}

@@ -106,6 +106,7 @@ func ComputeEndpointChanges(in EndpointInput) []*EndpointChange {
 	devName := map[uint]string{}
 	reachable := map[uint]bool{}
 	self := map[string]bool{}
+	devIP := map[string]bool{}
 	for _, d := range in.Devices {
 		n := d.Name
 		if n == "" {
@@ -116,11 +117,30 @@ func ComputeEndpointChanges(in EndpointInput) []*EndpointChange {
 		if m := NormalizeMAC(d.ChassisMAC); m != "" {
 			self[m] = true
 		}
+		if d.Managed {
+			if d.MgmtIP != "" {
+				devIP[d.MgmtIP] = true
+			}
+			for _, ip := range d.IPs {
+				if ip != "" {
+					devIP[ip] = true
+				}
+			}
+		}
 	}
 	ifByKey := map[IfKey]*Interface{}
 	for _, it := range in.Interfaces {
 		ifByKey[IfKey{it.DeviceID, it.IfIndex}] = it
 		if m := NormalizeMAC(it.MAC); m != "" {
+			self[m] = true
+		}
+	}
+	// 过滤通过 ARP 识别出的已纳管设备三层/Vlanif MAC,避免将核心交换机网关 MAC 误判为接入终端
+	for _, a := range in.Arp {
+		if !devIP[a.IP] {
+			continue
+		}
+		if m := NormalizeMAC(a.MAC); ValidEndpointMAC(m) && !isVirtualRouterMAC(m) {
 			self[m] = true
 		}
 	}
