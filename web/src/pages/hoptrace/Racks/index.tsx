@@ -1,4 +1,6 @@
 import {
+  ApartmentOutlined,
+  DatabaseOutlined,
   DeleteOutlined,
   EditOutlined,
   EyeOutlined,
@@ -18,7 +20,7 @@ import {
   ProFormText,
   ProFormTextArea,
 } from '@ant-design/pro-components';
-import { useLocation } from '@umijs/max';
+import { history, useLocation } from '@umijs/max';
 import {
   Badge,
   Button,
@@ -34,6 +36,7 @@ import {
   Segmented,
   Select,
   Space,
+  Spin,
   Switch,
   Tabs,
   Tag,
@@ -63,7 +66,15 @@ import {
   unmountRackEndpoint,
   updateRack,
 } from '@/services/hoptrace';
-import { ENDPOINT_TYPE_META, fmtBps, IF_KIND_META, RACK_STATUS_META, ROLE_META, STATUS_META } from '../constants';
+import {
+  ENDPOINT_TYPE_META,
+  fmtBps,
+  IF_KIND_META,
+  RACK_STATUS_META,
+  ROLE_META,
+  SITE_TYPE_META,
+  STATUS_META,
+} from '../constants';
 
 const RacksPage: React.FC = () => {
   const location = useLocation();
@@ -102,14 +113,32 @@ const RacksPage: React.FC = () => {
   const [mountInitialU, setMountInitialU] = useState<number>(1);
   const [mountMaxAvailU, setMountMaxAvailU] = useState<number | undefined>(undefined);
 
+  const handleChangeSite = useCallback((nextSiteId?: string) => {
+    setSiteId(nextSiteId);
+    setSelectedRackId(null);
+    setSelectedDeviceId(null);
+    setSelectedEndpointId(null);
+    setSelectedLinkId(null);
+  }, []);
+
+  useEffect(() => {
+    handleChangeSite(initialSiteId);
+  }, [initialSiteId, handleChangeSite]);
+
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
+      if (!siteId) {
+        const sRes = await listSites();
+        setSites(sRes.items || []);
+        setScene({ racks: [], devices: [], links: [], interfaces: [], endpoints: [] });
+        return;
+      }
       const [sRes, devs, eps, scRes] = await Promise.all([
         listSites(),
         fetchAllPages((page, pageSize) => listDevices({ page, pageSize })),
         fetchAllPages((page, pageSize) => listEndpoints({ page, pageSize })),
-        getRackScene(siteId ? { siteId } : undefined),
+        getRackScene({ siteId }),
       ]);
       setSites(sRes.items || []);
       setAllDevices(devs);
@@ -328,17 +357,16 @@ const RacksPage: React.FC = () => {
     [sites, siteId],
   );
 
+  const rackSites = useMemo(() => sites.filter((s) => s.type !== 'office'), [sites]);
+  const officeSites = useMemo(() => sites.filter((s) => s.type === 'office'), [sites]);
+
   // 当选中区域类型为“办公区”时，自动切换为 3D 工位与小房间布局视图（不允许再建机柜）
   if (currentSite?.type === 'office') {
     return (
       <OfficeWorkspace
         site={currentSite}
         sites={sites}
-        onChangeSite={(v) => {
-          setSiteId(v);
-          setSelectedRackId(null);
-          setSelectedDeviceId(null);
-        }}
+        onChangeSite={handleChangeSite}
         allEndpoints={allEndpoints}
         allDevices={allDevices}
       />
@@ -394,97 +422,103 @@ const RacksPage: React.FC = () => {
           <Select
             allowClear
             size="small"
-            placeholder="全部机房/办公区"
-            style={{ width: 160 }}
+            placeholder="请选择机房 / 办公区"
+            style={{ width: 200 }}
             value={siteId}
-            onChange={(v) => {
-              setSiteId(v);
-              setSelectedRackId(null);
-              setSelectedDeviceId(null);
-            }}
+            onChange={handleChangeSite}
             options={sites.map((s) => ({
               label: `${s.name} (${s.type === 'office' ? '办公区·工位' : '机房·机柜'})`,
               value: s.id,
             }))}
           />
-          <Select
-            allowClear
-            size="small"
-            placeholder="全景视图（全部机柜）"
-            style={{ width: 185 }}
-            value={selectedRackId || undefined}
-            onChange={(v) => {
-              setSelectedRackId(v || null);
-              setSelectedDeviceId(null);
-              setPresetVersion((n) => n + 1);
-            }}
-            options={scene.racks.map((r) => ({
-              label: r.code ? `${r.code} · ${r.name}` : r.name,
-              value: r.id,
-            }))}
-          />
-          <Segmented
-            size="small"
-            value={cameraPreset}
-            onChange={(v) => {
-              setCameraPreset(v as CameraPreset);
-              setPresetVersion((n) => n + 1);
-            }}
-            options={[
-              { label: '等轴测', value: 'iso' },
-              { label: '正视图', value: 'front' },
-              { label: '背视图', value: 'rear' },
-              { label: '俯视图', value: 'top' },
-            ]}
-          />
-          <Button size="small" icon={<EyeOutlined />} onClick={handleResetView}>
-            重置全景
-          </Button>
-          <Space size={4}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>连线</Typography.Text>
-            <Switch size="small" checked={showLinks} onChange={setShowLinks} />
-          </Space>
-          <Space size={4}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>标签</Typography.Text>
-            <Switch size="small" checked={showLabels} onChange={setShowLabels} />
-          </Space>
+          {siteId && (
+            <>
+              <Select
+                allowClear
+                size="small"
+                placeholder="全景视图（全部机柜）"
+                style={{ width: 185 }}
+                value={selectedRackId || undefined}
+                onChange={(v) => {
+                  setSelectedRackId(v || null);
+                  setSelectedDeviceId(null);
+                  setPresetVersion((n) => n + 1);
+                }}
+                options={scene.racks.map((r) => ({
+                  label: r.code ? `${r.code} · ${r.name}` : r.name,
+                  value: r.id,
+                }))}
+              />
+              <Segmented
+                size="small"
+                value={cameraPreset}
+                onChange={(v) => {
+                  setCameraPreset(v as CameraPreset);
+                  setPresetVersion((n) => n + 1);
+                }}
+                options={[
+                  { label: '等轴测', value: 'iso' },
+                  { label: '正视图', value: 'front' },
+                  { label: '背视图', value: 'rear' },
+                  { label: '俯视图', value: 'top' },
+                ]}
+              />
+              <Button size="small" icon={<EyeOutlined />} onClick={handleResetView}>
+                重置全景
+              </Button>
+              <Space size={4}>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>连线</Typography.Text>
+                <Switch size="small" checked={showLinks} onChange={setShowLinks} />
+              </Space>
+              <Space size={4}>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>标签</Typography.Text>
+                <Switch size="small" checked={showLabels} onChange={setShowLabels} />
+              </Space>
+            </>
+          )}
         </Space>
 
         <Space wrap size={6}>
-          <Tag color="blue" style={{ marginRight: 0 }}>机柜 {scene.racks.length}</Tag>
-          <Tag color="green" style={{ marginRight: 0 }}>
-            上架 {scene.devices.length + (scene.endpoints?.length || 0)}
-          </Tag>
-          <Tag color="cyan" style={{ marginRight: 0 }}>链路 {scene.links.length}</Tag>
-          <Tag color={avgUsage > 80 ? 'red' : 'geekblue'} style={{ marginRight: 0 }}>U位 {avgUsage}%</Tag>
-          <Button
-            size="small"
-            icon={<UploadOutlined />}
-            disabled={scene.racks.length === 0}
-            onClick={() => {
-              openMountAtSlot(selectedRackId || scene.racks[0]?.id, 1, undefined);
-            }}
-          >
-            设备上架
-          </Button>
-          <Button
-            size="small"
-            type="primary"
-            icon={<PlusOutlined />}
-            onClick={() => {
-              setEditingRack(null);
-              setRackModalOpen(true);
-            }}
-          >
-            新建机柜
-          </Button>
+          {siteId && (
+            <>
+              <Tag color="blue" style={{ marginRight: 0 }}>机柜 {scene.racks.length}</Tag>
+              <Tag color="green" style={{ marginRight: 0 }}>
+                上架 {scene.devices.length + (scene.endpoints?.length || 0)}
+              </Tag>
+              <Tag color="cyan" style={{ marginRight: 0 }}>链路 {scene.links.length}</Tag>
+              <Tag color={avgUsage > 80 ? 'red' : 'geekblue'} style={{ marginRight: 0 }}>U位 {avgUsage}%</Tag>
+              <Button
+                size="small"
+                icon={<UploadOutlined />}
+                disabled={scene.racks.length === 0}
+                onClick={() => {
+                  openMountAtSlot(selectedRackId || scene.racks[0]?.id, 1, undefined);
+                }}
+              >
+                设备上架
+              </Button>
+              <Button
+                size="small"
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={() => {
+                  setEditingRack(null);
+                  setRackModalOpen(true);
+                }}
+              >
+                新建机柜
+              </Button>
+            </>
+          )}
           <Button size="small" icon={<ReloadOutlined />} loading={loading} onClick={loadData} />
-          <Button
-            size="small"
-            icon={panelCollapsed ? <MenuFoldOutlined /> : <MenuUnfoldOutlined />}
-            title={panelCollapsed ? '展开右侧详情面板' : '收起右侧详情面板'}
-            onClick={() => setPanelCollapsed((v) => !v)}
-          />
+          {siteId && (
+            <Button
+              size="small"
+              icon={panelCollapsed ? <MenuFoldOutlined /> : <MenuUnfoldOutlined />}
+              title={panelCollapsed ? '展开右侧详情面板' : '收起右侧详情面板'}
+              onClick={() => setPanelCollapsed((v) => !v)}
+            />
+          )}
           <Button
             size="small"
             icon={isFullscreen ? <FullscreenExitOutlined /> : <FullscreenOutlined />}
@@ -496,6 +530,153 @@ const RacksPage: React.FC = () => {
 
       {/* 主体区域：占满剩余 100% 高度与宽度 */}
       <div style={{ flex: 1, minHeight: 0, display: 'flex', overflow: 'hidden' }}>
+        {!siteId ? (
+          <div
+            style={{
+              flex: 1,
+              height: '100%',
+              overflowY: 'auto',
+              padding: '32px 24px',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: sites.length === 0 ? 'center' : 'flex-start',
+              background: '#f1f5f9',
+            }}
+          >
+            <div style={{ width: '100%', maxWidth: 960 }}>
+              <div style={{ textAlign: 'center', marginBottom: 24 }}>
+                <Typography.Title level={4} style={{ marginBottom: 6 }}>
+                  请先选择一个机房或办公区
+                </Typography.Title>
+                <Typography.Text type="secondary">
+                  为避免不同区域的机柜与工位混在一起展示，请选择目标机房查看 3D 机柜视图，或选择办公区查看 3D 工位视图
+                </Typography.Text>
+              </div>
+
+              {loading && sites.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '64px 0' }}>
+                  <Spin tip="正在加载机房与办公区列表..." />
+                </div>
+              ) : sites.length === 0 ? (
+                <Empty
+                  description={
+                    <span style={{ color: '#475569' }}>
+                      当前尚未配置机房或办公区，请先前往站点管理创建
+                    </span>
+                  }
+                >
+                  <Button type="primary" onClick={() => history.push('/sites')}>
+                    前往站点管理
+                  </Button>
+                </Empty>
+              ) : (
+                <Space direction="vertical" size={24} style={{ width: '100%' }}>
+                  {rackSites.length > 0 && (
+                    <div>
+                      <div style={{ marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <DatabaseOutlined style={{ color: '#722ed1' }} />
+                        <Typography.Text strong>机房 / 机柜区域 ({rackSites.length})</Typography.Text>
+                      </div>
+                      <Row gutter={[16, 16]}>
+                        {rackSites.map((s) => {
+                          const meta = SITE_TYPE_META[s.type] || { label: s.type || '机房', color: 'purple' };
+                          return (
+                            <Col key={s.id} xs={24} sm={12} md={8}>
+                              <Card
+                                hoverable
+                                size="small"
+                                onClick={() => handleChangeSite(s.id)}
+                                styles={{ body: { padding: 16 } }}
+                              >
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginBottom: 8 }}>
+                                  <Space size={6} wrap>
+                                    <DatabaseOutlined style={{ color: '#722ed1' }} />
+                                    <Typography.Text strong style={{ fontSize: 15 }}>
+                                      {s.name}
+                                    </Typography.Text>
+                                    {s.code && <Tag style={{ marginRight: 0 }}>{s.code}</Tag>}
+                                  </Space>
+                                  <Tag color={meta.color} style={{ marginRight: 0, flexShrink: 0 }}>
+                                    {meta.label} · 3D 机柜
+                                  </Tag>
+                                </div>
+                                <Space size={12} style={{ fontSize: 12, color: '#64748b', marginBottom: 6 }}>
+                                  <span>设备 {s.onlineDeviceCount}/{s.deviceCount}</span>
+                                  <span>终端 {s.endpointCount}</span>
+                                </Space>
+                                {(s.address || s.description) && (
+                                  <Typography.Paragraph
+                                    type="secondary"
+                                    ellipsis={{ rows: 1 }}
+                                    style={{ fontSize: 12, marginBottom: 0 }}
+                                  >
+                                    {s.address || s.description}
+                                  </Typography.Paragraph>
+                                )}
+                              </Card>
+                            </Col>
+                          );
+                        })}
+                      </Row>
+                    </div>
+                  )}
+
+                  {officeSites.length > 0 && (
+                    <div>
+                      <div style={{ marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <ApartmentOutlined style={{ color: '#1677ff' }} />
+                        <Typography.Text strong>办公区 / 工位区域 ({officeSites.length})</Typography.Text>
+                      </div>
+                      <Row gutter={[16, 16]}>
+                        {officeSites.map((s) => {
+                          const meta = SITE_TYPE_META[s.type] || { label: '办公区', color: 'blue' };
+                          return (
+                            <Col key={s.id} xs={24} sm={12} md={8}>
+                              <Card
+                                hoverable
+                                size="small"
+                                onClick={() => handleChangeSite(s.id)}
+                                styles={{ body: { padding: 16 } }}
+                              >
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginBottom: 8 }}>
+                                  <Space size={6} wrap>
+                                    <ApartmentOutlined style={{ color: '#1677ff' }} />
+                                    <Typography.Text strong style={{ fontSize: 15 }}>
+                                      {s.name}
+                                    </Typography.Text>
+                                    {s.code && <Tag style={{ marginRight: 0 }}>{s.code}</Tag>}
+                                  </Space>
+                                  <Tag color={meta.color} style={{ marginRight: 0, flexShrink: 0 }}>
+                                    {meta.label} · 3D 工位
+                                  </Tag>
+                                </div>
+                                <Space size={12} style={{ fontSize: 12, color: '#64748b', marginBottom: 6 }}>
+                                  <span>设备 {s.onlineDeviceCount}/{s.deviceCount}</span>
+                                  <span>终端 {s.endpointCount}</span>
+                                </Space>
+                                {(s.address || s.description) && (
+                                  <Typography.Paragraph
+                                    type="secondary"
+                                    ellipsis={{ rows: 1 }}
+                                    style={{ fontSize: 12, marginBottom: 0 }}
+                                  >
+                                    {s.address || s.description}
+                                  </Typography.Paragraph>
+                                )}
+                              </Card>
+                            </Col>
+                          );
+                        })}
+                      </Row>
+                    </div>
+                  )}
+                </Space>
+              )}
+            </div>
+          </div>
+        ) : (
+        <>
         <div style={{ flex: 1, minWidth: 0, height: '100%', position: 'relative' }}>
           {scene.racks.length === 0 ? (
             <div
@@ -1161,6 +1342,8 @@ const RacksPage: React.FC = () => {
               )}
             </div>
           </div>
+        )}
+        </>
         )}
       </div>
 
