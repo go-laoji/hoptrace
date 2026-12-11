@@ -460,3 +460,77 @@ func TestComputeEndpointChangesExcludesVlanifMAC(t *testing.T) {
 		t.Fatalf("expected only real endpoint aa:bb:cc:dd:ee:ff, got %+v", changes)
 	}
 }
+
+func TestIPConflictIgnoresVlanifAndVirtualRouterMACs(t *testing.T) {
+	devs := []*Device{
+		{
+			ID:         1,
+			Name:       "hx-01",
+			Managed:    true,
+			Role:       RoleCore,
+			MgmtIP:     "192.168.140.254",
+			IPs:        []string{"192.168.140.254", "10.10.10.254", "10.10.102.254", "10.10.199.254"},
+			ChassisMAC: "fc:e3:3c:ad:0b:a0",
+		},
+		{
+			ID:         2,
+			Name:       "ly_9306",
+			Managed:    true,
+			Role:       RoleCore,
+			MgmtIP:     "10.10.105.254",
+			IPs:        []string{"10.10.105.254", "172.16.16.254"},
+			ChassisMAC: "d4:6a:a8:79:54:f0",
+		},
+	}
+	ifs := []*Interface{
+		{DeviceID: 1, IfIndex: 1, Name: "GigabitEthernet1/0/1", MAC: "fc:e3:3c:ad:0b:a0"},
+	}
+	arps := []ArpEntry{
+		// 核心交换机多 Vlanif 网关，各自拥有区别于 ChassisMAC(:a0) 的 Vlanif MAC
+		{DeviceID: 1, IfIndex: 18, IP: "192.168.140.254", MAC: "fc:e3:3c:ad:0b:a6"},
+		{DeviceID: 1, IfIndex: 19, IP: "10.10.10.254", MAC: "fc:e3:3c:ad:0b:a6"},
+		{DeviceID: 1, IfIndex: 20, IP: "10.10.102.254", MAC: "fc:e3:3c:ad:0b:a8"},
+		// 同一设备同时在 ARP 中出现底盘 MAC 与本地 Vlanif MAC（不应视为冲突）
+		{DeviceID: 2, IfIndex: 10, IP: "10.10.105.254", MAC: "d4:6a:a8:79:54:fb"},
+		{DeviceID: 1, IfIndex: 21, IP: "10.10.105.254", MAC: "d4:6a:a8:79:54:f0"},
+		// VRRP 虚 MAC 与真实 Vlanif MAC 共存（不应视为冲突）
+		{DeviceID: 2, IfIndex: 10, IP: "192.168.140.254", MAC: "00:00:5e:00:01:01"},
+		// 真实冲突 1：终端 MAC 冒充网关 IP
+		{DeviceID: 1, IfIndex: 20, IP: "10.10.102.254", MAC: "de:ad:be:ef:00:01"},
+		// 真实冲突 2：两台终端争用同一 IP
+		{DeviceID: 1, IfIndex: 19, IP: "10.10.10.50", MAC: "aa:bb:cc:11:22:33"},
+		{DeviceID: 1, IfIndex: 19, IP: "10.10.10.50", MAC: "aa:bb:cc:44:55:66"},
+	}
+
+	ipMACs, _ := collectIPMACs(devs, arps, nil)
+	macToDev := buildDeviceMACIndex(devs, ifs, arps)
+
+	// 1. Vlanif 网关仅包含真实 Vlanif MAC，不包含 ChassisMAC，且不冲突
+	if len(ipMACs["10.10.10.254"]) != 1 || !ipMACs["10.10.10.254"]["fc:e3:3c:ad:0b:a6"] {
+		t.Fatalf("expected 10.10.10.254 to only have Vlanif MAC, got %+v", ipMACs["10.10.10.254"])
+	}
+	if isIPConflict(ipMACs["10.10.10.254"], macToDev) {
+		t.Errorf("10.10.10.254 should not be flagged as conflict")
+	}
+	if isIPConflict(ipMACs["192.168.140.254"], macToDev) {
+		t.Errorf("192.168.140.254 with VRRP virtual MAC should not be flagged as conflict")
+	}
+	// 2. 同设备 ChassisMAC + 本地 Vlanif MAC 不冲突
+	if isIPConflict(ipMACs["10.10.105.254"], macToDev) {
+		t.Errorf("10.10.105.254 with same-device ChassisMAC and Vlanif MAC should not conflict")
+	}
+	// 3. 无 ARP 记录的设备 IP 回退填充 ChassisMAC，标记已用且不冲突
+	if len(ipMACs["10.10.199.254"]) != 1 || !ipMACs["10.10.199.254"]["fc:e3:3c:ad:0b:a0"] {
+		t.Fatalf("expected 10.10.199.254 to fall back to ChassisMAC, got %+v", ipMACs["10.10.199.254"])
+	}
+	if isIPConflict(ipMACs["10.10.199.254"], macToDev) {
+		t.Errorf("10.10.199.254 should not conflict")
+	}
+	// 4. 真实冲突必须继续检出
+	if !isIPConflict(ipMACs["10.10.102.254"], macToDev) {
+		t.Errorf("expected rogue MAC on gateway 10.10.102.254 to be detected as conflict")
+	}
+	if !isIPConflict(ipMACs["10.10.10.50"], macToDev) {
+		t.Errorf("expected two endpoints on 10.10.10.50 to be detected as conflict")
+	}
+}

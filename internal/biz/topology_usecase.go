@@ -134,28 +134,29 @@ func (uc *TopologyUsecase) evaluateTopologyAlerts(ctx context.Context, in *TopoI
 	uc.alerts.SyncKindAutoResolve(ctx, AlertSuspectHub, activeSuspects, "端口 MAC 数量已恢复正常")
 
 	// 3. IP 冲突检测 (AlertIPConflict): 同一 IP 在 ARP 表中对应 >=2 个不同有效 MAC
+	// 过滤 VRRP/HSRP 虚拟 MAC 与归属同一台设备的多个接口/Vlanif MAC
+	macToDev := buildDeviceMACIndex(in.Devices, in.Interfaces, in.Arp)
 	ipMACs := map[string]map[string]bool{}
 	ipDev := map[string]uint{}
 	for _, a := range in.Arp {
-		if !ValidEndpointIP(a.IP) || !ValidEndpointMAC(a.MAC) {
+		if !ValidEndpointIP(a.IP) {
 			continue
 		}
-		// 过滤 VRRP/HSRP 虚拟 MAC (00:00:5e:00:01:xx / 00:00:0c:07:ac:xx)
-		lm := strings.ToLower(a.MAC)
-		if strings.HasPrefix(lm, "00:00:5e:00:01:") || strings.HasPrefix(lm, "00:00:0c:07:ac:") {
+		m := NormalizeMAC(a.MAC)
+		if !ValidEndpointMAC(m) || isVirtualRouterMAC(m) {
 			continue
 		}
 		if ipMACs[a.IP] == nil {
 			ipMACs[a.IP] = map[string]bool{}
 		}
-		ipMACs[a.IP][a.MAC] = true
+		ipMACs[a.IP][m] = true
 		if ipDev[a.IP] == 0 {
 			ipDev[a.IP] = a.DeviceID
 		}
 	}
 	activeConflicts := map[string]bool{}
 	for ip, macSet := range ipMACs {
-		if len(macSet) < 2 {
+		if !isIPConflict(macSet, macToDev) {
 			continue
 		}
 		activeConflicts[ip] = true

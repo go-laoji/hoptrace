@@ -188,12 +188,171 @@ func cidrHostCount(ipNet *net.IPNet) int {
 	return int(uint32(1)<<uint(bits-ones)) - 2
 }
 
+// buildDeviceMACIndex 构建「设备 MAC -> DeviceID」映射，
+// 包含设备底盘 MAC、物理/聚合接口 MAC，以及设备自身 ARP 表中其自有 IP 对应的三层/Vlanif MAC。
+// 排除 VRRP/HSRP 等虚拟网关 MAC。
+func buildDeviceMACIndex(devs []*Device, ifs []*Interface, arps []ArpEntry) map[string]uint {
+	macToDev := make(map[string]uint, len(devs)+len(ifs))
+	devOwnIP := make(map[uint]map[string]bool, len(devs))
+	for _, d := range devs {
+		if m := NormalizeMAC(d.ChassisMAC); ValidEndpointMAC(m) && !isVirtualRouterMAC(m) {
+			macToDev[m] = d.ID
+		}
+		if !d.Managed {
+			continue
+		}
+		own := map[string]bool{}
+		if d.MgmtIP != "" {
+			own[d.MgmtIP] = true
+		}
+		for _, ip := range d.IPs {
+			if ip != "" {
+				own[ip] = true
+			}
+		}
+		if len(own) > 0 {
+			devOwnIP[d.ID] = own
+		}
+	}
+	for _, it := range ifs {
+		if m := NormalizeMAC(it.MAC); ValidEndpointMAC(m) && !isVirtualRouterMAC(m) {
+			macToDev[m] = it.DeviceID
+		}
+	}
+	// 仅当设备自身 ARP 表中对其自有 IP 仅有唯一一个非虚拟 MAC 时，
+	// 才将该 MAC 归属给该设备（避免同设备被终端欺骗网关 IP 时将伪造 MAC 误归属给设备）。
+	type devIPKey struct {
+		devID uint
+		ip    string
+	}
+	localMACs := map[devIPKey]map[string]bool{}
+	for _, a := range arps {
+		if own := devOwnIP[a.DeviceID]; own != nil && own[a.IP] {
+			if m := NormalizeMAC(a.MAC); ValidEndpointMAC(m) && !isVirtualRouterMAC(m) {
+				k := devIPKey{a.DeviceID, a.IP}
+				if localMACs[k] == nil {
+					localMACs[k] = map[string]bool{}
+				}
+				localMACs[k][m] = true
+			}
+		}
+	}
+	for k, mset := range localMACs {
+		if len(mset) == 1 {
+			for m := range mset {
+				macToDev[m] = k.devID
+			}
+		}
+	}
+	return macToDev
+}
+
+// isIPConflict 判断同一 IP 关联的一组 MAC 是否构成真实 IP 冲突：
+// 1. 忽略 VRRP/HSRP 虚拟网关 MAC 与无效 MAC；
+// 2. 剩余有效 MAC 不足 2 个时不构成冲突；
+// 3. 若所有剩余有效 MAC 均归属于同一台设备（如核心交换机底盘 MAC 与其多 Vlanif/三层接口 MAC），不构成冲突。
+func isIPConflict(mset map[string]bool, macToDev map[string]uint) bool {
+	real := make([]string, 0, len(mset))
+	for m := range mset {
+		if !ValidEndpointMAC(m) || isVirtualRouterMAC(m) {
+			continue
+		}
+		real = append(real, m)
+	}
+	if len(real) <= 1 {
+		return false
+	}
+	var singleDev uint
+	for i, m := range real {
+		devID := macToDev[m]
+		if devID == 0 {
+			return true
+		}
+		if i == 0 {
+			singleDev = devID
+		} else if devID != singleDev {
+			return true
+		}
+	}
+	return false
+}
+
+// collectIPMACs 汇总全网（或指定网段内）IP -> MAC 集合与网关设备名。
+// 优先采用 ARP 中采集到的真实接口/Vlanif MAC；仅当某设备 IP 未出现在 ARP 中时，才回退填充其 ChassisMAC，
+// 避免核心交换机多 Vlanif 网关因 Vlanif MAC 与底盘 MAC 不同而被误判为 IP 冲突。
+func collectIPMACs(devs []*Device, arps []ArpEntry, filterNet *net.IPNet) (map[string]map[string]bool, map[string]string) {
+	ipMACs := map[string]map[string]bool{}
+	ipVirtMACs := map[string]map[string]bool{}
+	ipGateway := map[string]string{}
+	hasARP := map[string]bool{}
+
+	inScope := func(ip string) bool {
+		if !ValidEndpointIP(ip) {
+			return false
+		}
+		if filterNet != nil {
+			p := net.ParseIP(ip)
+			return p != nil && filterNet.Contains(p)
+		}
+		return true
+	}
+
+	for _, a := range arps {
+		if !inScope(a.IP) {
+			continue
+		}
+		m := NormalizeMAC(a.MAC)
+		if !ValidEndpointMAC(m) {
+			continue
+		}
+		if isVirtualRouterMAC(m) {
+			if ipVirtMACs[a.IP] == nil {
+				ipVirtMACs[a.IP] = map[string]bool{}
+			}
+			ipVirtMACs[a.IP][m] = true
+			continue
+		}
+		if ipMACs[a.IP] == nil {
+			ipMACs[a.IP] = map[string]bool{}
+		}
+		ipMACs[a.IP][m] = true
+		hasARP[a.IP] = true
+	}
+	for ip, vset := range ipVirtMACs {
+		if !hasARP[ip] {
+			ipMACs[ip] = vset
+			hasARP[ip] = true
+		}
+	}
+
+	for _, d := range devs {
+		for _, ip := range append([]string{d.MgmtIP}, d.IPs...) {
+			if !inScope(ip) {
+				continue
+			}
+			if ipGateway[ip] == "" && (d.Role == RoleCore || d.Role == RoleFirewall || d.Role == RoleRouter) {
+				ipGateway[ip] = d.Name
+			}
+			if ipMACs[ip] == nil {
+				ipMACs[ip] = map[string]bool{}
+			}
+			if !hasARP[ip] {
+				if m := NormalizeMAC(d.ChassisMAC); ValidEndpointMAC(m) {
+					ipMACs[ip][m] = true
+				}
+			}
+		}
+	}
+	return ipMACs, ipGateway
+}
+
 // ListSubnets 合并用户规划子网(支持任意 CIDR)与自动发现的 /24 子网。
 func (uc *IpamUsecase) ListSubnets(ctx context.Context) ([]SubnetSummary, error) {
 	devs, err := uc.devices.ListAll(ctx)
 	if err != nil {
 		return nil, err
 	}
+	ifs, _ := uc.devices.ListAllInterfaces(ctx)
 	arps, err := uc.endpoints.ListArp(ctx)
 	if err != nil {
 		return nil, err
@@ -206,30 +365,8 @@ func (uc *IpamUsecase) ListSubnets(ctx context.Context) ([]SubnetSummary, error)
 	}
 
 	// 收集全网 ip -> set[mac] 以及网关设备候选
-	ipMACs := map[string]map[string]bool{}
-	ipGateway := map[string]string{}
-	addIP := func(ip, mac string) {
-		if !ValidEndpointIP(ip) {
-			return
-		}
-		if ipMACs[ip] == nil {
-			ipMACs[ip] = map[string]bool{}
-		}
-		if m := NormalizeMAC(mac); m != "" {
-			ipMACs[ip][m] = true
-		}
-	}
-	for _, d := range devs {
-		for _, ip := range append([]string{d.MgmtIP}, d.IPs...) {
-			addIP(ip, d.ChassisMAC)
-			if ipGateway[ip] == "" && (d.Role == RoleCore || d.Role == RoleFirewall || d.Role == RoleRouter) {
-				ipGateway[ip] = d.Name
-			}
-		}
-	}
-	for _, a := range arps {
-		addIP(a.IP, a.MAC)
-	}
+	ipMACs, ipGateway := collectIPMACs(devs, arps, nil)
+	macToDev := buildDeviceMACIndex(devs, ifs, arps)
 
 	// 按 CIDR 统计保留数
 	resByCIDR := map[string]int{}
@@ -265,7 +402,7 @@ func (uc *IpamUsecase) ListSubnets(ctx context.Context) ([]SubnetSummary, error)
 			if p != nil && pm.net.Contains(p) {
 				coveredIPs[ipStr] = true
 				used++
-				if len(mset) > 1 {
+				if isIPConflict(mset, macToDev) {
 					conflicts++
 				}
 				if gw == "" && ipGateway[ipStr] != "" {
@@ -336,7 +473,7 @@ func (uc *IpamUsecase) ListSubnets(ctx context.Context) ([]SubnetSummary, error)
 		used := len(b.ips)
 		conflicts := 0
 		for _, macs := range b.ips {
-			if len(macs) > 1 {
+			if isIPConflict(macs, macToDev) {
 				conflicts++
 			}
 		}
@@ -415,31 +552,9 @@ func (uc *IpamUsecase) GetSubnetDetail(ctx context.Context, cidr string) (*Subne
 		}
 	}
 
-	ipMACs := map[string]map[string]bool{}
-	for _, d := range devs {
-		for _, dip := range append([]string{d.MgmtIP}, d.IPs...) {
-			if p := net.ParseIP(dip); p != nil && ipNet.Contains(p) {
-				if ipMACs[dip] == nil {
-					ipMACs[dip] = map[string]bool{}
-				}
-				if m := NormalizeMAC(d.ChassisMAC); m != "" {
-					ipMACs[dip][m] = true
-				}
-			}
-		}
-	}
-	for _, a := range arps {
-		p := net.ParseIP(a.IP)
-		if p == nil || !ipNet.Contains(p) {
-			continue
-		}
-		if ipMACs[a.IP] == nil {
-			ipMACs[a.IP] = map[string]bool{}
-		}
-		if m := NormalizeMAC(a.MAC); m != "" {
-			ipMACs[a.IP][m] = true
-		}
-	}
+	ifs, _ := uc.devices.ListAllInterfaces(ctx)
+	ipMACs, _ := collectIPMACs(devs, arps, ipNet)
+	macToDev := buildDeviceMACIndex(devs, ifs, arps)
 
 	uc.scanMu.RLock()
 	aliveSet := uc.scanAlive[normCIDR]
@@ -482,7 +597,7 @@ func (uc *IpamUsecase) GetSubnetDetail(ctx context.Context, cidr string) (*Subne
 			macs = append(macs, m)
 		}
 		sort.Strings(macs)
-		conflict := len(macs) > 1
+		conflict := isIPConflict(mset, macToDev)
 		if conflict {
 			conflicts++
 		}
@@ -629,9 +744,12 @@ func (uc *IpamUsecase) ListBindings(ctx context.Context, site, statusFilter, key
 	arps, _ := uc.endpoints.ListArp(ctx)
 	eps, _ := uc.endpoints.ListAll(ctx)
 
+	ifs, _ := uc.devices.ListAllInterfaces(ctx)
+	macToDev := buildDeviceMACIndex(devs, ifs, arps)
+
 	ipToMACs := map[string]map[string]bool{}
 	for _, a := range arps {
-		if m := NormalizeMAC(a.MAC); m != "" {
+		if m := NormalizeMAC(a.MAC); ValidEndpointMAC(m) && !isVirtualRouterMAC(m) {
 			if ipToMACs[a.IP] == nil {
 				ipToMACs[a.IP] = map[string]bool{}
 			}
@@ -666,7 +784,7 @@ func (uc *IpamUsecase) ListBindings(ctx context.Context, site, statusFilter, key
 			sort.Strings(macs)
 			b.Status = "violated"
 			b.ViolationDetail = fmt.Sprintf("IP %s 当前被非绑定 MAC 使用: %s (基线 %s)", b.IP, strings.Join(macs, ","), normMAC)
-		case len(mset) > 1:
+		case isIPConflict(mset, macToDev):
 			b.Status = "violated"
 			b.ViolationDetail = fmt.Sprintf("IP %s 存在多 MAC 冲突", b.IP)
 		case b.DeviceID > 0 && ep != nil && ep.DeviceID > 0 && (ep.DeviceID != b.DeviceID || (b.IfIndex > 0 && ep.IfIndex != b.IfIndex)):
@@ -915,21 +1033,24 @@ func (uc *IpamUsecase) ListAnomalies(ctx context.Context) ([]NetworkAnomaly, err
 		}
 	}
 
-	// 2. IP 冲突(同一 IP 对应多个不同 MAC)
+	// 2. IP 冲突(同一 IP 对应多个不同 MAC，排除虚拟网关 MAC 与同设备多接口/Vlanif MAC)
+	macToDev := buildDeviceMACIndex(devs, ifs, arps)
 	ipMACs := map[string]map[string]bool{}
 	for _, a := range arps {
 		if !ValidEndpointIP(a.IP) {
 			continue
 		}
+		m := NormalizeMAC(a.MAC)
+		if !ValidEndpointMAC(m) || isVirtualRouterMAC(m) {
+			continue
+		}
 		if ipMACs[a.IP] == nil {
 			ipMACs[a.IP] = map[string]bool{}
 		}
-		if m := NormalizeMAC(a.MAC); m != "" {
-			ipMACs[a.IP][m] = true
-		}
+		ipMACs[a.IP][m] = true
 	}
 	for ip, mset := range ipMACs {
-		if len(mset) > 1 {
+		if isIPConflict(mset, macToDev) {
 			macs := make([]string, 0, len(mset))
 			for m := range mset {
 				macs = append(macs, m)
