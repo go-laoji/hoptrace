@@ -1,6 +1,8 @@
 package biz
 
 import (
+	"time"
+
 	"hoptrace/internal/conf"
 
 	"github.com/google/wire"
@@ -30,6 +32,8 @@ var ProviderSet = wire.NewSet(
 	NewReportUsecase,
 	NewVaultUsecase,
 	NewAssetUsecase,
+	NewBastionOptions,
+	NewSessionUsecase,
 )
 
 func NewControlUsecaseWithSecurity(repo ControlRepo, devices DeviceRepo, endpoints EndpointRepo, exec ControlExecutor, sec *conf.Security) *ControlUsecase {
@@ -53,5 +57,19 @@ func NewOptions(c *conf.Collector) Options {
 		MoveConfirmRounds:   int(c.GetMoveConfirmRounds()),
 		DisablePoller:       c.GetDisablePoller(),
 		Simulate:            c.GetSimulate(),
+	}.withDefaults()
+}
+
+func NewBastionOptions(c *conf.Bastion) BastionOptions {
+	if c == nil {
+		return BastionOptions{}.withDefaults()
+	}
+	return BastionOptions{
+		RecordingsDir:          c.GetRecordingsDir(),
+		MaxSessions:            int(c.GetMaxSessions()),
+		IdleTimeout:            c.GetIdleTimeout().AsDuration(),
+		MaxDuration:            c.GetMaxDuration().AsDuration(),
+		TicketTTL:              time.Duration(c.GetTicketTtlSec()) * time.Second,
+		RecordingRetentionDays: int(c.GetRecordingRetentionDays()),
 	}.withDefaults()
 }

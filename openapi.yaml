@@ -2202,6 +2202,103 @@ paths:
                 "200":
                     description: OK
                     content: {}
+    /api/v1/sessions:
+        get:
+            tags:
+                - SessionService
+            operationId: SessionService_ListSessions
+            parameters:
+                - name: status
+                  in: query
+                  schema:
+                    type: string
+                - name: assetId
+                  in: query
+                  schema:
+                    type: string
+                - name: username
+                  in: query
+                  schema:
+                    type: string
+                - name: protocol
+                  in: query
+                  schema:
+                    type: string
+                - name: page
+                  in: query
+                  schema:
+                    type: integer
+                    format: int32
+                - name: pageSize
+                  in: query
+                  schema:
+                    type: integer
+                    format: int32
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.ListSessionsReply'
+        post:
+            tags:
+                - SessionService
+            description: CreateSession 创建终端会话并返回一次性 WebSocket ticket
+            operationId: SessionService_CreateSession
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.CreateSessionRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.CreateSessionReply'
+    /api/v1/sessions/{id}:
+        get:
+            tags:
+                - SessionService
+            operationId: SessionService_GetSession
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.BastionSession'
+    /api/v1/sessions/{id}/terminate:
+        post:
+            tags:
+                - SessionService
+            description: TerminateSession 强制断开在线会话
+            operationId: SessionService_TerminateSession
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.TerminateSessionRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
     /api/v1/sites:
         get:
             tags:
@@ -3244,6 +3341,46 @@ components:
                     type: string
                 createdAt:
                     type: string
+        hoptrace.v1.BastionSession:
+            type: object
+            properties:
+                id:
+                    type: string
+                username:
+                    type: string
+                role:
+                    type: string
+                assetId:
+                    type: string
+                assetName:
+                    type: string
+                assetAddress:
+                    type: string
+                accountName:
+                    type: string
+                remoteUsername:
+                    type: string
+                protocol:
+                    type: string
+                port:
+                    type: integer
+                    format: int32
+                clientIp:
+                    type: string
+                status:
+                    type: string
+                closeReason:
+                    type: string
+                hasRecording:
+                    type: boolean
+                recordingSize:
+                    type: string
+                recordingSha256:
+                    type: string
+                startedAt:
+                    type: string
+                endedAt:
+                    type: string
         hoptrace.v1.BatchImportEndpointsReply:
             type: object
             properties:
@@ -3496,6 +3633,39 @@ components:
                     type: string
                 description:
                     type: string
+        hoptrace.v1.CreateSessionReply:
+            type: object
+            properties:
+                sessionId:
+                    type: string
+                ticket:
+                    type: string
+                wsPath:
+                    type: string
+                expiresAt:
+                    type: string
+        hoptrace.v1.CreateSessionRequest:
+            type: object
+            properties:
+                assetId:
+                    type: string
+                protocol:
+                    type: string
+                port:
+                    type: integer
+                    format: int32
+                accountId:
+                    type: string
+                username:
+                    type: string
+                password:
+                    type: string
+                cols:
+                    type: integer
+                    format: int32
+                rows:
+                    type: integer
+                    format: int32
         hoptrace.v1.CreateSiteRequest:
             type: object
             properties:
@@ -4553,6 +4723,18 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/hoptrace.v1.VaultSecret'
+        hoptrace.v1.ListSessionsReply:
+            type: object
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.BastionSession'
+                total:
+                    type: string
+                activeCount:
+                    type: integer
+                    format: int32
         hoptrace.v1.ListSitesReply:
             type: object
             properties:
@@ -5522,6 +5704,13 @@ components:
                     type: string
                 receivedAt:
                     type: string
+        hoptrace.v1.TerminateSessionRequest:
+            type: object
+            properties:
+                id:
+                    type: string
+                reason:
+                    type: string
         hoptrace.v1.TestAssetReply:
             type: object
             properties:
@@ -6041,6 +6230,8 @@ tags:
       description: RackService 机柜与设备上架/3D 视图管理
     - name: ReportService
       description: ReportService 一键网络健康巡检报告
+    - name: SessionService
+      description: SessionService 堡垒机会话管理(创建一次性连接票据、在线会话监控、强制断开与录像审计)
     - name: SiteService
       description: SiteService 机房/办公区管理
     - name: TopologyService

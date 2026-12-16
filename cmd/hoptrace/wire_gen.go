@@ -11,6 +11,7 @@ import (
 	"hoptrace/internal/biz"
 	"hoptrace/internal/conf"
 	"hoptrace/internal/data"
+	"hoptrace/internal/data/gateway"
 	"hoptrace/internal/server"
 	"hoptrace/internal/service"
 	"log/slog"
@@ -23,7 +24,7 @@ import (
 // Injectors from wire.go:
 
 // wireApp init kratos application.
-func wireApp(confServer *conf.Server, confData *conf.Data, collector *conf.Collector, security *conf.Security, logger *slog.Logger) (*kratos.App, func(), error) {
+func wireApp(confServer *conf.Server, confData *conf.Data, collector *conf.Collector, security *conf.Security, bastion *conf.Bastion, logger *slog.Logger) (*kratos.App, func(), error) {
 	dataData, cleanup, err := data.NewData(confData, security)
 	if err != nil {
 		return nil, nil, err
@@ -94,10 +95,16 @@ func wireApp(confServer *conf.Server, confData *conf.Data, collector *conf.Colle
 	assetRepo := data.NewAssetRepo(dataData)
 	assetUsecase := biz.NewAssetUsecase(assetRepo, deviceRepo, vaultRepo, auditRepo)
 	assetService := service.NewAssetService(assetUsecase)
-	grpcServer := server.NewGRPCServer(confServer, authUsecase, deviceService, credentialService, discoveryService, topologyService, endpointService, dashboardService, authService, controlService, alertService, ipamService, backupService, siteService, rackService, officeService, agentService, reportService, vaultService, assetService)
+	sessionRepo := data.NewSessionRepo(dataData)
+	bastionOptions := biz.NewBastionOptions(bastion)
+	sessionUsecase := biz.NewSessionUsecase(sessionRepo, assetUsecase, vaultRepo, auditRepo, bastionOptions)
+	sessionService := service.NewSessionService(sessionUsecase)
+	grpcServer := server.NewGRPCServer(confServer, authUsecase, deviceService, credentialService, discoveryService, topologyService, endpointService, dashboardService, authService, controlService, alertService, ipamService, backupService, siteService, rackService, officeService, agentService, reportService, vaultService, assetService, sessionService)
+	terminalDialer := gateway.NewGatewayDialer()
+	recorderFactory := gateway.NewRecorderFactory()
 	systemRepo := data.NewSystemRepo(dataData)
 	telemetry := biz.NewTelemetry(collector, systemRepo)
-	httpServer := server.NewHTTPServer(confServer, authUsecase, eventBus, telemetry, deviceService, credentialService, discoveryService, topologyService, endpointService, dashboardService, authService, controlService, alertService, ipamService, backupService, siteService, rackService, officeService, agentService, reportService, vaultService, assetService)
+	httpServer := server.NewHTTPServer(confServer, authUsecase, sessionUsecase, terminalDialer, recorderFactory, eventBus, telemetry, deviceService, credentialService, discoveryService, topologyService, endpointService, dashboardService, authService, controlService, alertService, ipamService, backupService, siteService, rackService, officeService, agentService, reportService, vaultService, assetService, sessionService)
 	poller := server.NewPoller(collector, confData, pollUsecase, jobRepo, deviceRepo, backupUsecase, systemRepo, telemetry)
 	trapServer := server.NewTrapServer(collector, deviceRepo, credentialRepo, pollUsecase, telemetry)
 	syslogServer := server.NewSyslogServer(collector, deviceRepo, alertUsecase, telemetry)

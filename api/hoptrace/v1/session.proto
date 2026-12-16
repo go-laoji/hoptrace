@@ -1,0 +1,95 @@
+syntax = "proto3";
+
+package hoptrace.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+
+option go_package = "hoptrace/api/hoptrace/v1;v1";
+
+// SessionService 堡垒机会话管理(创建一次性连接票据、在线会话监控、强制断开与录像审计)
+service SessionService {
+  // CreateSession 创建终端会话并返回一次性 WebSocket ticket
+  rpc CreateSession(CreateSessionRequest) returns (CreateSessionReply) {
+    option (google.api.http) = {
+      post: "/api/v1/sessions"
+      body: "*"
+    };
+  }
+  rpc ListSessions(ListSessionsRequest) returns (ListSessionsReply) {
+    option (google.api.http) = {get: "/api/v1/sessions"};
+  }
+  rpc GetSession(GetSessionRequest) returns (BastionSession) {
+    option (google.api.http) = {get: "/api/v1/sessions/{id}"};
+  }
+  // TerminateSession 强制断开在线会话
+  rpc TerminateSession(TerminateSessionRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/api/v1/sessions/{id}/terminate"
+      body: "*"
+    };
+  }
+}
+
+message BastionSession {
+  string id = 1;
+  string username = 2;
+  string role = 3;
+  int64 asset_id = 4;
+  string asset_name = 5;
+  string asset_address = 6;
+  string account_name = 7;
+  string remote_username = 8;
+  string protocol = 9; // ssh / telnet
+  int32 port = 10;
+  string client_ip = 11;
+  string status = 12; // pending / active / closed / terminated / failed
+  string close_reason = 13;
+  bool has_recording = 14;
+  int64 recording_size = 15;
+  string recording_sha256 = 16;
+  int64 started_at = 17;
+  int64 ended_at = 18;
+}
+
+message CreateSessionRequest {
+  int64 asset_id = 1;
+  string protocol = 2; // ssh / telnet
+  int32 port = 3; // 可选，默认取资产协议端口
+  int64 account_id = 4; // 可选托管账号 ID
+  string username = 5; // 手动模式用户名或覆盖用户名
+  string password = 6; // 手动模式密码(仅存内存短效 ticket，不入库)
+  int32 cols = 7;
+  int32 rows = 8;
+}
+
+message CreateSessionReply {
+  string session_id = 1;
+  string ticket = 2;
+  string ws_path = 3;
+  int64 expires_at = 4;
+}
+
+message ListSessionsRequest {
+  string status = 1;
+  int64 asset_id = 2;
+  string username = 3;
+  string protocol = 4;
+  int32 page = 5;
+  int32 page_size = 6;
+}
+
+message ListSessionsReply {
+  repeated BastionSession items = 1;
+  int64 total = 2;
+  int32 active_count = 3;
+}
+
+message GetSessionRequest {
+  string id = 1;
+}
+
+message TerminateSessionRequest {
+  string id = 1;
+  string reason = 2;
+}

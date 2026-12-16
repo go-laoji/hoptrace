@@ -103,7 +103,7 @@ func main() {
 	)
 	log.SetDefault(logger)
 
-	app, cleanup, err := wireApp(bc.Server, bc.Data, bc.Collector, bc.Security, logger)
+	app, cleanup, err := wireApp(bc.Server, bc.Data, bc.Collector, bc.Security, bc.Bastion, logger)
 	if err != nil {
 		panic(err)
 	}

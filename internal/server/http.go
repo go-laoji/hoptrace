@@ -20,6 +20,9 @@ import (
 func NewHTTPServer(
 	c *conf.Server,
 	authUC *biz.AuthUsecase,
+	sessionUC *biz.SessionUsecase,
+	termDialer biz.TerminalDialer,
+	recFactory biz.RecorderFactory,
 	bus *biz.EventBus,
 	tel *biz.Telemetry,
 	dev *service.DeviceService,
@@ -40,6 +43,7 @@ func NewHTTPServer(
 	report *service.ReportService,
 	vault *service.VaultService,
 	asset *service.AssetService,
+	sess *service.SessionService,
 ) *http.Server {
 	corsOrigins := c.GetCorsOrigins()
 	if len(corsOrigins) == 0 {
@@ -86,6 +90,7 @@ func NewHTTPServer(
 	v1.RegisterReportServiceHTTPServer(srv, report)
 	v1.RegisterVaultServiceHTTPServer(srv, vault)
 	v1.RegisterAssetServiceHTTPServer(srv, asset)
+	v1.RegisterSessionServiceHTTPServer(srv, sess)
 
 	// 生产健康探针与 Prometheus 自监控端点(必须在 SPA 静态兜底之前注册)
 	srv.Handle("/healthz", healthzHandler())
@@ -94,6 +99,10 @@ func NewHTTPServer(
 
 	// SSE 实时推送(拓扑/Trap 增量变更)
 	srv.Handle("/api/v1/events/stream", sseHandler(bus, authUC))
+
+	// 堡垒机 WebSocket 终端网关与 asciicast 录像下载
+	srv.HandlePrefix("/api/v1/ws/term/", wsTermHandler(sessionUC, termDialer, recFactory, corsOrigins))
+	srv.HandleFunc("/api/v1/sessions/{id}/recording", sessionRecordingHandler(sessionUC, authUC).ServeHTTP)
 
 	// 若配置了前端构建目录(如 web/dist),由后端直接托管 SPA
 	if dir := strings.TrimSpace(c.GetStaticDir()); dir != "" {

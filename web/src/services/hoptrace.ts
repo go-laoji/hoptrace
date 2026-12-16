@@ -1650,3 +1650,78 @@ export const testAssetConnectivity = (id: string, protocol?: string) =>
 
 export const resetAssetKnownHost = (assetId: string, hostId: string) =>
   request(`/api/v1/assets/${assetId}/known-hosts/${hostId}`, { method: 'DELETE' });
+
+// ==================== Bastion: Sessions & Terminal ====================
+
+export interface BastionSession {
+  id: string;
+  username: string;
+  role: string;
+  assetId: string;
+  assetName: string;
+  assetAddress: string;
+  accountName: string;
+  remoteUsername: string;
+  protocol: string;
+  port: number;
+  clientIp: string;
+  status: 'pending' | 'active' | 'closed' | 'terminated' | 'failed' | string;
+  closeReason: string;
+  hasRecording: boolean;
+  recordingSize: string;
+  recordingSha256: string;
+  startedAt: string;
+  endedAt: string;
+}
+
+export interface CreateSessionPayload {
+  assetId: string;
+  protocol?: string;
+  port?: number;
+  accountId?: string;
+  username?: string;
+  password?: string;
+  cols?: number;
+  rows?: number;
+}
+
+export interface CreateSessionReply {
+  sessionId: string;
+  ticket: string;
+  wsPath: string;
+  expiresAt: string;
+}
+
+export const createBastionSession = (data: CreateSessionPayload) =>
+  request<CreateSessionReply>('/api/v1/sessions', { method: 'POST', data });
+
+export const listBastionSessions = (params?: {
+  status?: string;
+  assetId?: string;
+  username?: string;
+  protocol?: string;
+  page?: number;
+  pageSize?: number;
+}) => request<{ items: BastionSession[]; total: string; activeCount: number }>('/api/v1/sessions', { params });
+
+export const getBastionSession = (id: string) =>
+  request<BastionSession>(`/api/v1/sessions/${id}`);
+
+export const terminateBastionSession = (id: string, reason?: string) =>
+  request(`/api/v1/sessions/${id}/terminate`, { method: 'POST', data: { reason } });
+
+export async function fetchSessionRecordingText(id: string): Promise<string> {
+  const tok = getToken();
+  const headers: Record<string, string> = {};
+  if (tok) headers.Authorization = `Bearer ${tok}`;
+  const resp = await fetch(`/api/v1/sessions/${id}/recording`, { headers });
+  if (!resp.ok) {
+    throw new Error(`录像加载失败 (HTTP ${resp.status})`);
+  }
+  return resp.text();
+}
+
+export function buildTermWebSocketURL(wsPath: string): string {
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${window.location.host}${wsPath}`;
+}

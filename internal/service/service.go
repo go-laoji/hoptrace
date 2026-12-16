@@ -22,4 +22,5 @@ var ProviderSet = wire.NewSet(
 	NewReportService,
 	NewVaultService,
 	NewAssetService,
+	NewSessionService,
 )

@@ -59,6 +59,18 @@ export default [
     component: './hoptrace/Vault',
   },
   {
+    path: '/terminal',
+    name: 'Web 终端',
+    icon: 'CodeOutlined',
+    component: './hoptrace/Terminal',
+  },
+  {
+    path: '/sessions',
+    name: '会话与录像',
+    icon: 'PlaySquareOutlined',
+    component: './hoptrace/Sessions',
+  },
+  {
     path: '/alerts',
     name: '告警与日志',
     icon: 'BellOutlined',

@@ -81,3 +81,27 @@ type SSHKnownHostPO struct {
 }
 
 func (SSHKnownHostPO) TableName() string { return "ssh_known_hosts" }
+
+// BastionSessionPO 堡垒机终端会话与录像审计持久化模型。
+type BastionSessionPO struct {
+	ID              string `gorm:"primaryKey;size:64"`
+	Username        string `gorm:"size:64;index;not null"`
+	Role            string `gorm:"size:32"`
+	AssetID         uint   `gorm:"index;not null"`
+	AssetName       string `gorm:"size:128"`
+	AssetAddress    string `gorm:"size:128"`
+	AccountName     string `gorm:"size:128"`
+	RemoteUsername  string `gorm:"size:128"`
+	Protocol        string `gorm:"size:32;index;not null"`
+	Port            int
+	ClientIP        string `gorm:"size:64"`
+	Status          string `gorm:"size:32;index;not null"`
+	CloseReason     string `gorm:"size:512"`
+	RecordingPath   string `gorm:"size:512"`
+	RecordingSize   int64
+	RecordingSHA256 string `gorm:"size:128"`
+	StartedAt       time.Time `gorm:"index"`
+	EndedAt         *time.Time
+}
+
+func (BastionSessionPO) TableName() string { return "sessions" }

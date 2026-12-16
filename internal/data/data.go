@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"hoptrace/internal/conf"
+	"hoptrace/internal/data/gateway"
 
 	"github.com/glebarez/sqlite"
 	"github.com/go-kratos/kratos/v3/log"
@@ -44,6 +45,9 @@ var ProviderSet = wire.NewSet(
 	NewControlExecutorWithCreds,
 	NewVaultRepo,
 	NewAssetRepo,
+	NewSessionRepo,
+	gateway.NewGatewayDialer,
+	gateway.NewRecorderFactory,
 )
 
 // Data 持有长生命周期的 GORM 客户端与字段加密器。
@@ -166,6 +170,7 @@ func NewData(c *conf.Data, sec *conf.Security) (*Data, func(), error) {
 			&AssetProtocolPO{},
 			&AssetAccountPO{},
 			&SSHKnownHostPO{},
+			&BastionSessionPO{},
 		); err != nil {
 			return nil, nil, err
 		}
