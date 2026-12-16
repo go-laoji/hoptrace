@@ -340,16 +340,33 @@ const AssetsPage: React.FC = () => {
   );
 
   const normalizePayload = (vals: any) => ({
-    ...vals,
+    name: vals.name,
+    address: vals.address,
+    site: vals.site,
+    osType: vals.osType,
+    vendor: vals.vendor,
+    tags: vals.tags,
+    deviceId: vals.deviceId,
+    agentId: vals.agentId,
+    enabled: vals.enabled,
+    description: vals.description,
     protocols: (vals.protocols || []).map((p: any) => ({
-      ...p,
+      id: p.id,
+      protocol: p.protocol,
       port: Number(p.port) || (p.protocol === 'telnet' ? 23 : 22),
+      paramsJson: p.paramsJson,
     })),
-    accounts: (vals.accounts || []).map((a: any) => ({
-      ...a,
-      mode: a.mode || (a.secretId ? 'managed' : 'manual'),
-      secretId: a.mode === 'manual' ? '0' : String(a.secretId || '0'),
-    })),
+    accounts: (vals.accounts || []).map((a: any) => {
+      const mode = a.mode || (a.secretId ? 'managed' : 'manual');
+      return {
+        id: a.id,
+        accountName: a.accountName,
+        username: a.username,
+        mode,
+        secretId: mode === 'manual' ? 0 : Number(a.secretId || 0),
+        privileged: Boolean(a.privileged),
+      };
+    }),
   });
 
   return (

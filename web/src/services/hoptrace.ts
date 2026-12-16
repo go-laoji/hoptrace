@@ -1556,18 +1556,18 @@ export const migrateSNMPCredentials = () =>
   request<{ migrated: number; skipped: number }>('/api/v1/vault/migrate-snmp', { method: 'POST', data: {} });
 
 export interface AssetProtocol {
-  id?: string;
+  id?: string | number;
   protocol: 'ssh' | 'telnet' | 'sftp' | 'rdp' | 'vnc' | string;
   port: number;
   paramsJson?: string;
 }
 
 export interface AssetAccount {
-  id?: string;
+  id?: string | number;
   accountName: string;
   username?: string;
   mode: 'managed' | 'manual' | string;
-  secretId?: string;
+  secretId?: string | number;
   secretName?: string;
   privileged?: boolean;
 }
@@ -1607,11 +1607,44 @@ export interface SaveAssetPayload {
   osType?: string;
   vendor?: string;
   tags?: string[];
-  deviceId?: string;
+  deviceId?: string | number;
+  agentId?: string | number;
   enabled?: boolean;
   description?: string;
   protocols: AssetProtocol[];
   accounts: AssetAccount[];
+}
+
+function serializeAssetPayload(data: SaveAssetPayload) {
+  return {
+    name: data.name,
+    address: data.address,
+    site: data.site || '',
+    osType: data.osType || 'linux',
+    vendor: data.vendor || '',
+    tags: data.tags || [],
+    deviceId: Number(data.deviceId || 0),
+    agentId: Number(data.agentId || 0),
+    enabled: data.enabled !== false,
+    description: data.description || '',
+    protocols: (data.protocols || []).map((p) => ({
+      id: Number(p.id || 0),
+      protocol: p.protocol,
+      port: Number(p.port) || (p.protocol === 'telnet' ? 23 : 22),
+      paramsJson: p.paramsJson || '',
+    })),
+    accounts: (data.accounts || []).map((a) => {
+      const mode = a.mode || (a.secretId ? 'managed' : 'manual');
+      return {
+        id: Number(a.id || 0),
+        accountName: a.accountName || '',
+        username: a.username || '',
+        mode,
+        secretId: mode === 'manual' ? 0 : Number(a.secretId || 0),
+        privileged: Boolean(a.privileged),
+      };
+    }),
+  };
 }
 
 export const listAssets = (params?: {
@@ -1625,10 +1658,10 @@ export const listAssets = (params?: {
 export const getAsset = (id: string) => request<BastionAsset>(`/api/v1/assets/${id}`);
 
 export const createAsset = (data: SaveAssetPayload) =>
-  request<BastionAsset>('/api/v1/assets', { method: 'POST', data });
+  request<BastionAsset>('/api/v1/assets', { method: 'POST', data: serializeAssetPayload(data) });
 
 export const updateAsset = (id: string, data: SaveAssetPayload) =>
-  request<BastionAsset>(`/api/v1/assets/${id}`, { method: 'PUT', data });
+  request<BastionAsset>(`/api/v1/assets/${id}`, { method: 'PUT', data: serializeAssetPayload(data) });
 
 export const deleteAsset = (id: string) =>
   request(`/api/v1/assets/${id}`, { method: 'DELETE' });
@@ -1675,10 +1708,10 @@ export interface BastionSession {
 }
 
 export interface CreateSessionPayload {
-  assetId: string;
+  assetId: string | number;
   protocol?: string;
   port?: number;
-  accountId?: string;
+  accountId?: string | number;
   username?: string;
   password?: string;
   cols?: number;
@@ -1693,7 +1726,19 @@ export interface CreateSessionReply {
 }
 
 export const createBastionSession = (data: CreateSessionPayload) =>
-  request<CreateSessionReply>('/api/v1/sessions', { method: 'POST', data });
+  request<CreateSessionReply>('/api/v1/sessions', {
+    method: 'POST',
+    data: {
+      assetId: Number(data.assetId),
+      protocol: data.protocol || '',
+      port: Number(data.port || 0),
+      accountId: Number(data.accountId || 0),
+      username: data.username || '',
+      password: data.password || '',
+      cols: Number(data.cols || 120),
+      rows: Number(data.rows || 36),
+    },
+  });
 
 export const listBastionSessions = (params?: {
   status?: string;
