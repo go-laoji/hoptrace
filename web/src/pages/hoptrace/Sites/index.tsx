@@ -173,13 +173,13 @@ const SitesPage: React.FC = () => {
       render: (_, r) => [
         <a
           key="topo"
-          onClick={() => history.push(`/topology?site=${encodeURIComponent(r.name)}`)}
+          onClick={() => history.push(`/network-view/topology?site=${encodeURIComponent(r.name)}`)}
         >
           <ApartmentOutlined /> 拓扑
         </a>,
         <a
           key="racks"
-          onClick={() => history.push(`/racks?siteId=${encodeURIComponent(r.id)}`)}
+          onClick={() => history.push(`/network-view/racks?siteId=${encodeURIComponent(r.id)}`)}
         >
           <DatabaseOutlined /> {r.type === 'office' ? '3D工位' : '3D机柜'}
         </a>,
@@ -364,7 +364,7 @@ const SitesPage: React.FC = () => {
               type="primary"
               size="small"
               icon={<ApartmentOutlined />}
-              onClick={() => history.push(`/topology?site=${encodeURIComponent(managingSite.name)}`)}
+              onClick={() => history.push(`/network-view/topology?site=${encodeURIComponent(managingSite.name)}`)}
             >
               查看该区域拓扑
             </Button>

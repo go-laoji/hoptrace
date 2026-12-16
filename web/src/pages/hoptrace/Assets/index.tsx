@@ -231,7 +231,7 @@ const AssetsPage: React.FC = () => {
             icon={<CodeOutlined />}
             style={{ padding: 0 }}
             disabled={!r.enabled}
-            onClick={() => history.push(`/terminal?assetId=${r.id}`)}
+            onClick={() => history.push(`/bastion/terminal?assetId=${r.id}`)}
           >
             连接
           </Button>

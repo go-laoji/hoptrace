@@ -55,10 +55,10 @@ const DashboardPage: React.FC = () => {
     <PageContainer
       title="网络总览"
       extra={[
-        <Button key="discover" type="primary" icon={<RadarChartOutlined />} onClick={() => history.push('/discovery')}>
+        <Button key="discover" type="primary" icon={<RadarChartOutlined />} onClick={() => history.push('/inventory/discovery')}>
           发起设备发现
         </Button>,
-        <Button key="topo" icon={<ApartmentOutlined />} onClick={() => history.push('/topology')}>
+        <Button key="topo" icon={<ApartmentOutlined />} onClick={() => history.push('/network-view/topology')}>
           查看拓扑图
         </Button>,
         <Button key="refresh" icon={<ReloadOutlined />} loading={loading} onClick={load}>
@@ -74,7 +74,7 @@ const DashboardPage: React.FC = () => {
           message="尚未发现任何网络设备"
           description="请先前往「发现与凭据」创建 SNMP 凭据，并输入种子设备 IP（如模拟器种子 10.255.0.1）启动自动发现。"
           action={
-            <Button size="small" type="primary" onClick={() => history.push('/discovery')}>
+            <Button size="small" type="primary" onClick={() => history.push('/inventory/discovery')}>
               立即配置
             </Button>
           }
@@ -83,7 +83,7 @@ const DashboardPage: React.FC = () => {
 
       <Row gutter={[16, 16]}>
         <Col xs={24} sm={12} lg={6}>
-          <ProCard hoverable onClick={() => history.push('/devices')}>
+          <ProCard hoverable onClick={() => history.push('/inventory/devices')}>
             <Statistic
               title="网络设备（在线 / 总计）"
               prefix={<ClusterOutlined />}
@@ -96,7 +96,7 @@ const DashboardPage: React.FC = () => {
           </ProCard>
         </Col>
         <Col xs={24} sm={12} lg={6}>
-          <ProCard hoverable onClick={() => history.push('/topology')}>
+          <ProCard hoverable onClick={() => history.push('/network-view/topology')}>
             <Statistic
               title="拓扑逻辑链路"
               prefix={<ApartmentOutlined />}
@@ -108,7 +108,7 @@ const DashboardPage: React.FC = () => {
           </ProCard>
         </Col>
         <Col xs={24} sm={12} lg={6}>
-          <ProCard hoverable onClick={() => history.push('/endpoints')}>
+          <ProCard hoverable onClick={() => history.push('/inventory/endpoints')}>
             <Statistic
               title="接入终端（在线 / 总计）"
               prefix={<LaptopOutlined />}
@@ -121,7 +121,7 @@ const DashboardPage: React.FC = () => {
           </ProCard>
         </Col>
         <Col xs={24} sm={12} lg={6}>
-          <ProCard hoverable onClick={() => history.push('/endpoints')}>
+          <ProCard hoverable onClick={() => history.push('/inventory/endpoints')}>
             <Statistic
               title="待确认信任终端"
               value={Number(data?.endpointsUntrusted || 0)}
@@ -199,7 +199,7 @@ const DashboardPage: React.FC = () => {
                 return (
                   <Space direction="vertical" size={2}>
                     <Space size={4}>
-                      <a onClick={() => history.push('/devices')} style={{ fontWeight: 500 }}>
+                      <a onClick={() => history.push('/inventory/devices')} style={{ fontWeight: 500 }}>
                         {r.deviceName || r.deviceIp}
                       </a>
                       {r.kind && (

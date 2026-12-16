@@ -566,7 +566,7 @@ const RacksPage: React.FC = () => {
                     </span>
                   }
                 >
-                  <Button type="primary" onClick={() => history.push('/sites')}>
+                  <Button type="primary" onClick={() => history.push('/network-view/sites')}>
                     前往站点管理
                   </Button>
                 </Empty>
