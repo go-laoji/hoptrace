@@ -1,0 +1,172 @@
+syntax = "proto3";
+
+package hoptrace.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+
+option go_package = "hoptrace/api/hoptrace/v1;v1";
+
+// AssetService 堡垒机资产管理(含协议、托管账号与 SSH 主机指纹)
+service AssetService {
+  rpc ListAssets(ListAssetsRequest) returns (ListAssetsReply) {
+    option (google.api.http) = {get: "/api/v1/assets"};
+  }
+  rpc GetAsset(GetAssetRequest) returns (Asset) {
+    option (google.api.http) = {get: "/api/v1/assets/{id}"};
+  }
+  rpc CreateAsset(SaveAssetRequest) returns (Asset) {
+    option (google.api.http) = {
+      post: "/api/v1/assets"
+      body: "*"
+    };
+  }
+  rpc UpdateAsset(SaveAssetRequest) returns (Asset) {
+    option (google.api.http) = {
+      put: "/api/v1/assets/{id}"
+      body: "*"
+    };
+  }
+  rpc DeleteAsset(DeleteAssetRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/api/v1/assets/{id}"};
+  }
+  // SyncFromDevices 从现有网络设备表一键同步资产(幂等)
+  rpc SyncFromDevices(google.protobuf.Empty) returns (SyncDevicesReply) {
+    option (google.api.http) = {
+      post: "/api/v1/assets/sync-devices"
+      body: "*"
+    };
+  }
+  // ImportAssetsCSV 批量 CSV 导入资产(列: name,address,site,os_type,protocol,port,tags)
+  rpc ImportAssetsCSV(ImportAssetsCSVRequest) returns (ImportAssetsCSVReply) {
+    option (google.api.http) = {
+      post: "/api/v1/assets/import-csv"
+      body: "*"
+    };
+  }
+  // TestAssetConnectivity 测试资产指定协议端口的 TCP 连通性
+  rpc TestAssetConnectivity(TestAssetRequest) returns (TestAssetReply) {
+    option (google.api.http) = {
+      post: "/api/v1/assets/{id}/test"
+      body: "*"
+    };
+  }
+  // ResetKnownHost 删除指定 SSH 主机公钥信任记录(重新触发 TOFU)
+  rpc ResetKnownHost(ResetKnownHostRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/api/v1/assets/{asset_id}/known-hosts/{host_id}"};
+  }
+}
+
+message AssetProtocol {
+  int64 id = 1;
+  string protocol = 2; // ssh / telnet / sftp (预留 rdp / vnc)
+  int32 port = 3;
+  string params_json = 4;
+}
+
+message AssetAccount {
+  int64 id = 1;
+  string account_name = 2;
+  string username = 3;
+  string mode = 4; // managed / manual
+  int64 secret_id = 5;
+  string secret_name = 6;
+  bool privileged = 7;
+}
+
+message SSHKnownHost {
+  int64 id = 1;
+  string host_port = 2;
+  string key_type = 3;
+  string fingerprint = 4;
+  int64 first_seen_at = 5;
+  int64 last_seen_at = 6;
+}
+
+message Asset {
+  int64 id = 1;
+  string name = 2;
+  string address = 3;
+  string site = 4;
+  string os_type = 5; // linux / huawei / cisco / h3c / ruijie / windows / network / other
+  string vendor = 6;
+  repeated string tags = 7;
+  int64 device_id = 8;
+  int64 agent_id = 9;
+  bool enabled = 10;
+  string description = 11;
+  repeated AssetProtocol protocols = 12;
+  repeated AssetAccount accounts = 13;
+  repeated SSHKnownHost known_hosts = 14;
+  int64 created_at = 15;
+  int64 updated_at = 16;
+}
+
+message ListAssetsRequest {
+  string keyword = 1;
+  string site = 2;
+  string os_type = 3;
+  string protocol = 4;
+  string tag = 5;
+}
+
+message ListAssetsReply {
+  repeated Asset items = 1;
+}
+
+message GetAssetRequest {
+  int64 id = 1;
+}
+
+message SaveAssetRequest {
+  int64 id = 1;
+  string name = 2;
+  string address = 3;
+  string site = 4;
+  string os_type = 5;
+  string vendor = 6;
+  repeated string tags = 7;
+  int64 device_id = 8;
+  int64 agent_id = 9;
+  bool enabled = 10;
+  string description = 11;
+  repeated AssetProtocol protocols = 12;
+  repeated AssetAccount accounts = 13;
+}
+
+message DeleteAssetRequest {
+  int64 id = 1;
+}
+
+message SyncDevicesReply {
+  int32 created = 1;
+  int32 skipped = 2;
+}
+
+message ImportAssetsCSVRequest {
+  string csv_content = 1;
+}
+
+message ImportAssetsCSVReply {
+  int32 created = 1;
+  int32 skipped = 2;
+  repeated string errors = 3;
+}
+
+message TestAssetRequest {
+  int64 id = 1;
+  string protocol = 2; // 为空时默认取资产第一个协议
+}
+
+message TestAssetReply {
+  bool ok = 1;
+  string address = 2;
+  int32 port = 3;
+  int64 latency_ms = 4;
+  string message = 5;
+}
+
+message ResetKnownHostRequest {
+  int64 asset_id = 1;
+  int64 host_id = 2;
+}

@@ -42,12 +42,15 @@ var ProviderSet = wire.NewSet(
 	NewReportRepo,
 	NewCollector,
 	NewControlExecutorWithCreds,
+	NewVaultRepo,
+	NewAssetRepo,
 )
 
 // Data 持有长生命周期的 GORM 客户端与字段加密器。
 type Data struct {
-	db     *gorm.DB
-	cipher *Cipher
+	db       *gorm.DB
+	cipher   *Cipher
+	envelope *EnvelopeCipher
 }
 
 // NewData 打开数据库(支持 sqlite / postgres)并按配置执行 AutoMigrate。
@@ -158,11 +161,21 @@ func NewData(c *conf.Data, sec *conf.Security) (*Data, func(), error) {
 			&IPBindingPO{},
 			&IPHistoryPO{},
 			&InspectionReportPO{},
+			&VaultSecretPO{},
+			&AssetPO{},
+			&AssetProtocolPO{},
+			&AssetAccountPO{},
+			&SSHKnownHostPO{},
 		); err != nil {
 			return nil, nil, err
 		}
 	}
 
+	requireExplicitKey := sec.GetRequireSecretKey()
+	envelope, err := NewEnvelopeCipher(sec.GetSecretKey(), 1, requireExplicitKey)
+	if err != nil {
+		return nil, nil, err
+	}
 	cipher, err := NewCipher(sec.GetSecretKey())
 	if err != nil {
 		return nil, nil, err
@@ -174,5 +187,5 @@ func NewData(c *conf.Data, sec *conf.Security) (*Data, func(), error) {
 			_ = sqlDB.Close()
 		}
 	}
-	return &Data{db: db, cipher: cipher}, cleanup, nil
+	return &Data{db: db, cipher: cipher, envelope: envelope}, cleanup, nil
 }

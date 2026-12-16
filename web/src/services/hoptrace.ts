@@ -1493,3 +1493,160 @@ export async function fetchAllPages<T>(
   }
   return all;
 }
+
+// ==================== Bastion: Vault & Assets ====================
+
+export interface VaultSecret {
+  id: string;
+  name: string;
+  type: 'password' | 'ssh_key' | 'snmp' | string;
+  username: string;
+  description: string;
+  hasSecret: boolean;
+  hasPassphrase: boolean;
+  keyVersion: number;
+  sourceCredId: string;
+  boundAccounts: string;
+  createdBy: string;
+  rotatedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SaveVaultSecretPayload {
+  name: string;
+  type: string;
+  username?: string;
+  secretValue?: string;
+  passphrase?: string;
+  description?: string;
+}
+
+export interface RevealSecretReply {
+  id: string;
+  name: string;
+  type: string;
+  username: string;
+  secretValue: string;
+  passphrase: string;
+}
+
+export const listVaultSecrets = (params?: { type?: string; keyword?: string }) =>
+  request<{ items: VaultSecret[] }>('/api/v1/vault/secrets', { params });
+
+export const getVaultSecret = (id: string) =>
+  request<VaultSecret>(`/api/v1/vault/secrets/${id}`);
+
+export const createVaultSecret = (data: SaveVaultSecretPayload) =>
+  request<VaultSecret>('/api/v1/vault/secrets', { method: 'POST', data });
+
+export const updateVaultSecret = (id: string, data: SaveVaultSecretPayload) =>
+  request<VaultSecret>(`/api/v1/vault/secrets/${id}`, { method: 'PUT', data });
+
+export const deleteVaultSecret = (id: string) =>
+  request(`/api/v1/vault/secrets/${id}`, { method: 'DELETE' });
+
+export const revealVaultSecret = (id: string, reason: string) =>
+  request<RevealSecretReply>(`/api/v1/vault/secrets/${id}/reveal`, { method: 'POST', data: { reason } });
+
+export const rotateVaultSecret = (id: string, data: { secretValue: string; passphrase?: string }) =>
+  request<VaultSecret>(`/api/v1/vault/secrets/${id}/rotate`, { method: 'POST', data });
+
+export const migrateSNMPCredentials = () =>
+  request<{ migrated: number; skipped: number }>('/api/v1/vault/migrate-snmp', { method: 'POST', data: {} });
+
+export interface AssetProtocol {
+  id?: string;
+  protocol: 'ssh' | 'telnet' | 'sftp' | 'rdp' | 'vnc' | string;
+  port: number;
+  paramsJson?: string;
+}
+
+export interface AssetAccount {
+  id?: string;
+  accountName: string;
+  username?: string;
+  mode: 'managed' | 'manual' | string;
+  secretId?: string;
+  secretName?: string;
+  privileged?: boolean;
+}
+
+export interface SSHKnownHost {
+  id: string;
+  hostPort: string;
+  keyType: string;
+  fingerprint: string;
+  firstSeenAt: string;
+  lastSeenAt: string;
+}
+
+export interface BastionAsset {
+  id: string;
+  name: string;
+  address: string;
+  site: string;
+  osType: string;
+  vendor: string;
+  tags: string[];
+  deviceId: string;
+  agentId: string;
+  enabled: boolean;
+  description: string;
+  protocols: AssetProtocol[];
+  accounts: AssetAccount[];
+  knownHosts: SSHKnownHost[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SaveAssetPayload {
+  name: string;
+  address: string;
+  site?: string;
+  osType?: string;
+  vendor?: string;
+  tags?: string[];
+  deviceId?: string;
+  enabled?: boolean;
+  description?: string;
+  protocols: AssetProtocol[];
+  accounts: AssetAccount[];
+}
+
+export const listAssets = (params?: {
+  keyword?: string;
+  site?: string;
+  osType?: string;
+  protocol?: string;
+  tag?: string;
+}) => request<{ items: BastionAsset[] }>('/api/v1/assets', { params });
+
+export const getAsset = (id: string) => request<BastionAsset>(`/api/v1/assets/${id}`);
+
+export const createAsset = (data: SaveAssetPayload) =>
+  request<BastionAsset>('/api/v1/assets', { method: 'POST', data });
+
+export const updateAsset = (id: string, data: SaveAssetPayload) =>
+  request<BastionAsset>(`/api/v1/assets/${id}`, { method: 'PUT', data });
+
+export const deleteAsset = (id: string) =>
+  request(`/api/v1/assets/${id}`, { method: 'DELETE' });
+
+export const syncAssetsFromDevices = () =>
+  request<{ created: number; skipped: number }>('/api/v1/assets/sync-devices', { method: 'POST', data: {} });
+
+export const importAssetsCSV = (csvContent: string) =>
+  request<{ created: number; skipped: number; errors?: string[] }>('/api/v1/assets/import-csv', {
+    method: 'POST',
+    data: { csvContent },
+  });
+
+export const testAssetConnectivity = (id: string, protocol?: string) =>
+  request<{ ok: boolean; address: string; port: number; latencyMs: string; message: string }>(
+    `/api/v1/assets/${id}/test`,
+    { method: 'POST', data: { protocol } },
+  );
+
+export const resetAssetKnownHost = (assetId: string, hostId: string) =>
+  request(`/api/v1/assets/${assetId}/known-hosts/${hostId}`, { method: 'DELETE' });

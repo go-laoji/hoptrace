@@ -47,6 +47,18 @@ export default [
     component: './hoptrace/Discovery',
   },
   {
+    path: '/assets',
+    name: '堡垒机资产',
+    icon: 'DesktopOutlined',
+    component: './hoptrace/Assets',
+  },
+  {
+    path: '/vault',
+    name: '凭据保险库',
+    icon: 'KeyOutlined',
+    component: './hoptrace/Vault',
+  },
+  {
     path: '/alerts',
     name: '告警与日志',
     icon: 'BellOutlined',

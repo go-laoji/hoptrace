@@ -10,6 +10,22 @@ message Bootstrap {
   Data data = 2;
   Collector collector = 3;
   Security security = 4;
+  Bastion bastion = 5;
+}
+
+message Bastion {
+  // 会话录像落盘目录(默认 data/recordings)
+  string recordings_dir = 1;
+  // 最大并发会话数(默认 100)
+  int32 max_sessions = 2;
+  // 会话空闲超时(默认 1800s)
+  google.protobuf.Duration idle_timeout = 3;
+  // 会话最大持续时长(默认 28800s)
+  google.protobuf.Duration max_duration = 4;
+  // 一次性 WebSocket 连接 ticket 有效期秒数(默认 60)
+  int32 ticket_ttl_sec = 5;
+  // 录像保留天数(默认 90)
+  int32 recording_retention_days = 6;
 }
 
 message Server {
@@ -130,4 +146,6 @@ message Security {
   bool block_private_webhook = 9;
   // 企业统一身份认证(OIDC SSO)
   OIDC oidc = 10;
+  // 强制要求显式配置非默认 secret_key(生产环境建议设为 true, 未配置则拒绝启动)
+  bool require_secret_key = 11;
 }

@@ -1,0 +1,123 @@
+syntax = "proto3";
+
+package hoptrace.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+
+option go_package = "hoptrace/api/hoptrace/v1;v1";
+
+// VaultService 堡垒机凭据保险库(信封加密落库, 常规读取永不回传明文)
+service VaultService {
+  rpc ListSecrets(ListSecretsRequest) returns (ListSecretsReply) {
+    option (google.api.http) = {get: "/api/v1/vault/secrets"};
+  }
+  rpc GetSecret(GetSecretRequest) returns (VaultSecret) {
+    option (google.api.http) = {get: "/api/v1/vault/secrets/{id}"};
+  }
+  rpc CreateSecret(SaveSecretRequest) returns (VaultSecret) {
+    option (google.api.http) = {
+      post: "/api/v1/vault/secrets"
+      body: "*"
+    };
+  }
+  rpc UpdateSecret(SaveSecretRequest) returns (VaultSecret) {
+    option (google.api.http) = {
+      put: "/api/v1/vault/secrets/{id}"
+      body: "*"
+    };
+  }
+  rpc DeleteSecret(DeleteSecretRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/api/v1/vault/secrets/{id}"};
+  }
+  // RevealSecret 揭示明文凭据(仅限管理员, 强制写审计日志)
+  rpc RevealSecret(RevealSecretRequest) returns (RevealSecretReply) {
+    option (google.api.http) = {
+      post: "/api/v1/vault/secrets/{id}/reveal"
+      body: "*"
+    };
+  }
+  // RotateSecret 轮换凭据密文并更新轮换时间
+  rpc RotateSecret(RotateSecretRequest) returns (VaultSecret) {
+    option (google.api.http) = {
+      post: "/api/v1/vault/secrets/{id}/rotate"
+      body: "*"
+    };
+  }
+  // MigrateSNMPCredentials 将历史 SNMP 凭据幂等同步到保险库
+  rpc MigrateSNMPCredentials(google.protobuf.Empty) returns (MigrateSNMPReply) {
+    option (google.api.http) = {
+      post: "/api/v1/vault/migrate-snmp"
+      body: "*"
+    };
+  }
+}
+
+message VaultSecret {
+  int64 id = 1;
+  string name = 2;
+  string type = 3; // password / ssh_key / snmp
+  string username = 4;
+  string description = 5;
+  bool has_secret = 6;
+  bool has_passphrase = 7;
+  int32 key_version = 8;
+  int64 source_cred_id = 9;
+  int64 bound_accounts = 10;
+  string created_by = 11;
+  int64 rotated_at = 12;
+  int64 created_at = 13;
+  int64 updated_at = 14;
+}
+
+message ListSecretsRequest {
+  string type = 1;
+  string keyword = 2;
+}
+
+message ListSecretsReply {
+  repeated VaultSecret items = 1;
+}
+
+message GetSecretRequest {
+  int64 id = 1;
+}
+
+message SaveSecretRequest {
+  int64 id = 1;
+  string name = 2;
+  string type = 3; // password / ssh_key / snmp
+  string username = 4;
+  string secret_value = 5; // 密码、SSH 私钥或 SNMP JSON; 更新时留空表示保持不变
+  string passphrase = 6; // SSH 私钥口令; 更新时留空表示保持不变
+  string description = 7;
+}
+
+message DeleteSecretRequest {
+  int64 id = 1;
+}
+
+message RevealSecretRequest {
+  int64 id = 1;
+  string reason = 2;
+}
+
+message RevealSecretReply {
+  int64 id = 1;
+  string name = 2;
+  string type = 3;
+  string username = 4;
+  string secret_value = 5;
+  string passphrase = 6;
+}
+
+message RotateSecretRequest {
+  int64 id = 1;
+  string secret_value = 2;
+  string passphrase = 3;
+}
+
+message MigrateSNMPReply {
+  int32 migrated = 1;
+  int32 skipped = 2;
+}

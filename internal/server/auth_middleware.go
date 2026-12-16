@@ -137,7 +137,15 @@ func allowed(role, op string) bool {
 		v1.OperationAgentServiceCreateAgent,
 		v1.OperationAgentServiceUpdateAgent,
 		v1.OperationAgentServiceRotateAgentToken,
-		v1.OperationAgentServiceDeleteAgent:
+		v1.OperationAgentServiceDeleteAgent,
+		v1.OperationVaultServiceCreateSecret,
+		v1.OperationVaultServiceUpdateSecret,
+		v1.OperationVaultServiceDeleteSecret,
+		v1.OperationVaultServiceRevealSecret,
+		v1.OperationVaultServiceRotateSecret,
+		v1.OperationVaultServiceMigrateSNMPCredentials,
+		v1.OperationAssetServiceDeleteAsset,
+		v1.OperationAssetServiceResetKnownHost:
 		return false
 	}
 	if role == biz.UserRoleOperator {
@@ -187,7 +195,9 @@ func allowed(role, op string) bool {
 		v1.OperationBackupServiceDiffBackups,
 		v1.OperationAgentServiceListAgents,
 		v1.OperationReportServiceListReports,
-		v1.OperationReportServiceGetReport:
+		v1.OperationReportServiceGetReport,
+		v1.OperationAssetServiceListAssets,
+		v1.OperationAssetServiceGetAsset:
 		return true
 	default:
 		return false

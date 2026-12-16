@@ -38,6 +38,8 @@ func NewHTTPServer(
 	office *service.OfficeService,
 	agent *service.AgentService,
 	report *service.ReportService,
+	vault *service.VaultService,
+	asset *service.AssetService,
 ) *http.Server {
 	corsOrigins := c.GetCorsOrigins()
 	if len(corsOrigins) == 0 {
@@ -82,6 +84,8 @@ func NewHTTPServer(
 	v1.RegisterOfficeServiceHTTPServer(srv, office)
 	v1.RegisterAgentServiceHTTPServer(srv, agent)
 	v1.RegisterReportServiceHTTPServer(srv, report)
+	v1.RegisterVaultServiceHTTPServer(srv, vault)
+	v1.RegisterAssetServiceHTTPServer(srv, asset)
 
 	// 生产健康探针与 Prometheus 自监控端点(必须在 SPA 静态兜底之前注册)
 	srv.Handle("/healthz", healthzHandler())

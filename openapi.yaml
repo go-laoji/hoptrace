@@ -425,6 +425,193 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/hoptrace.v1.Alert'
+    /api/v1/assets:
+        get:
+            tags:
+                - AssetService
+            operationId: AssetService_ListAssets
+            parameters:
+                - name: keyword
+                  in: query
+                  schema:
+                    type: string
+                - name: site
+                  in: query
+                  schema:
+                    type: string
+                - name: osType
+                  in: query
+                  schema:
+                    type: string
+                - name: protocol
+                  in: query
+                  schema:
+                    type: string
+                - name: tag
+                  in: query
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.ListAssetsReply'
+        post:
+            tags:
+                - AssetService
+            operationId: AssetService_CreateAsset
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.SaveAssetRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.Asset'
+    /api/v1/assets/import-csv:
+        post:
+            tags:
+                - AssetService
+            description: 'ImportAssetsCSV 批量 CSV 导入资产(列: name,address,site,os_type,protocol,port,tags)'
+            operationId: AssetService_ImportAssetsCSV
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.ImportAssetsCSVRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.ImportAssetsCSVReply'
+    /api/v1/assets/sync-devices:
+        post:
+            tags:
+                - AssetService
+            description: SyncFromDevices 从现有网络设备表一键同步资产(幂等)
+            operationId: AssetService_SyncFromDevices
+            requestBody:
+                content:
+                    application/json: {}
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.SyncDevicesReply'
+    /api/v1/assets/{assetId}/known-hosts/{hostId}:
+        delete:
+            tags:
+                - AssetService
+            description: ResetKnownHost 删除指定 SSH 主机公钥信任记录(重新触发 TOFU)
+            operationId: AssetService_ResetKnownHost
+            parameters:
+                - name: assetId
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+                - name: hostId
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /api/v1/assets/{id}:
+        get:
+            tags:
+                - AssetService
+            operationId: AssetService_GetAsset
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.Asset'
+        put:
+            tags:
+                - AssetService
+            operationId: AssetService_UpdateAsset
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.SaveAssetRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.Asset'
+        delete:
+            tags:
+                - AssetService
+            operationId: AssetService_DeleteAsset
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /api/v1/assets/{id}/test:
+        post:
+            tags:
+                - AssetService
+            description: TestAssetConnectivity 测试资产指定协议端口的 TCP 连通性
+            operationId: AssetService_TestAssetConnectivity
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.TestAssetRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.TestAssetReply'
     /api/v1/audit-logs:
         get:
             tags:
@@ -2462,6 +2649,166 @@ paths:
                 "200":
                     description: OK
                     content: {}
+    /api/v1/vault/migrate-snmp:
+        post:
+            tags:
+                - VaultService
+            description: MigrateSNMPCredentials 将历史 SNMP 凭据幂等同步到保险库
+            operationId: VaultService_MigrateSNMPCredentials
+            requestBody:
+                content:
+                    application/json: {}
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.MigrateSNMPReply'
+    /api/v1/vault/secrets:
+        get:
+            tags:
+                - VaultService
+            operationId: VaultService_ListSecrets
+            parameters:
+                - name: type
+                  in: query
+                  schema:
+                    type: string
+                - name: keyword
+                  in: query
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.ListSecretsReply'
+        post:
+            tags:
+                - VaultService
+            operationId: VaultService_CreateSecret
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.SaveSecretRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.VaultSecret'
+    /api/v1/vault/secrets/{id}:
+        get:
+            tags:
+                - VaultService
+            operationId: VaultService_GetSecret
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.VaultSecret'
+        put:
+            tags:
+                - VaultService
+            operationId: VaultService_UpdateSecret
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.SaveSecretRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.VaultSecret'
+        delete:
+            tags:
+                - VaultService
+            operationId: VaultService_DeleteSecret
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /api/v1/vault/secrets/{id}/reveal:
+        post:
+            tags:
+                - VaultService
+            description: RevealSecret 揭示明文凭据(仅限管理员, 强制写审计日志)
+            operationId: VaultService_RevealSecret
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.RevealSecretRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.RevealSecretReply'
+    /api/v1/vault/secrets/{id}/rotate:
+        post:
+            tags:
+                - VaultService
+            description: RotateSecret 轮换凭据密文并更新轮换时间
+            operationId: VaultService_RotateSecret
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/hoptrace.v1.RotateSecretRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/hoptrace.v1.VaultSecret'
     /api/v1/wireless-aps:
         get:
             tags:
@@ -2774,6 +3121,78 @@ components:
                     type: string
                 autoExecute:
                     type: boolean
+        hoptrace.v1.Asset:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                address:
+                    type: string
+                site:
+                    type: string
+                osType:
+                    type: string
+                vendor:
+                    type: string
+                tags:
+                    type: array
+                    items:
+                        type: string
+                deviceId:
+                    type: string
+                agentId:
+                    type: string
+                enabled:
+                    type: boolean
+                description:
+                    type: string
+                protocols:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.AssetProtocol'
+                accounts:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.AssetAccount'
+                knownHosts:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.SSHKnownHost'
+                createdAt:
+                    type: string
+                updatedAt:
+                    type: string
+        hoptrace.v1.AssetAccount:
+            type: object
+            properties:
+                id:
+                    type: string
+                accountName:
+                    type: string
+                username:
+                    type: string
+                mode:
+                    type: string
+                secretId:
+                    type: string
+                secretName:
+                    type: string
+                privileged:
+                    type: boolean
+        hoptrace.v1.AssetProtocol:
+            type: object
+            properties:
+                id:
+                    type: string
+                protocol:
+                    type: string
+                port:
+                    type: integer
+                    format: int32
+                paramsJson:
+                    type: string
         hoptrace.v1.AssignOfficeSeatRequest:
             type: object
             properties:
@@ -3653,6 +4072,24 @@ components:
                     type: string
                 level:
                     type: string
+        hoptrace.v1.ImportAssetsCSVReply:
+            type: object
+            properties:
+                created:
+                    type: integer
+                    format: int32
+                skipped:
+                    type: integer
+                    format: int32
+                errors:
+                    type: array
+                    items:
+                        type: string
+        hoptrace.v1.ImportAssetsCSVRequest:
+            type: object
+            properties:
+                csvContent:
+                    type: string
         hoptrace.v1.InspectionReport:
             type: object
             properties:
@@ -3947,6 +4384,13 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/hoptrace.v1.NetworkAnomaly'
+        hoptrace.v1.ListAssetsReply:
+            type: object
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.Asset'
         hoptrace.v1.ListAuditLogsReply:
             type: object
             properties:
@@ -4102,6 +4546,13 @@ components:
                         $ref: '#/components/schemas/hoptrace.v1.InspectionReport'
                 total:
                     type: string
+        hoptrace.v1.ListSecretsReply:
+            type: object
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.VaultSecret'
         hoptrace.v1.ListSitesReply:
             type: object
             properties:
@@ -4194,6 +4645,15 @@ components:
                     type: boolean
                 createdAt:
                     type: string
+        hoptrace.v1.MigrateSNMPReply:
+            type: object
+            properties:
+                migrated:
+                    type: integer
+                    format: int32
+                skipped:
+                    type: integer
+                    format: int32
         hoptrace.v1.MountDeviceRequest:
             type: object
             properties:
@@ -4578,6 +5038,28 @@ components:
             properties:
                 id:
                     type: string
+        hoptrace.v1.RevealSecretReply:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                type:
+                    type: string
+                username:
+                    type: string
+                secretValue:
+                    type: string
+                passphrase:
+                    type: string
+        hoptrace.v1.RevealSecretRequest:
+            type: object
+            properties:
+                id:
+                    type: string
+                reason:
+                    type: string
         hoptrace.v1.RollbackControlActionRequest:
             type: object
             properties:
@@ -4587,6 +5069,15 @@ components:
             type: object
             properties:
                 id:
+                    type: string
+        hoptrace.v1.RotateSecretRequest:
+            type: object
+            properties:
+                id:
+                    type: string
+                secretValue:
+                    type: string
+                passphrase:
                     type: string
         hoptrace.v1.RouteEntry:
             type: object
@@ -4612,6 +5103,56 @@ components:
             properties:
                 deviceId:
                     type: string
+        hoptrace.v1.SSHKnownHost:
+            type: object
+            properties:
+                id:
+                    type: string
+                hostPort:
+                    type: string
+                keyType:
+                    type: string
+                fingerprint:
+                    type: string
+                firstSeenAt:
+                    type: string
+                lastSeenAt:
+                    type: string
+        hoptrace.v1.SaveAssetRequest:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                address:
+                    type: string
+                site:
+                    type: string
+                osType:
+                    type: string
+                vendor:
+                    type: string
+                tags:
+                    type: array
+                    items:
+                        type: string
+                deviceId:
+                    type: string
+                agentId:
+                    type: string
+                enabled:
+                    type: boolean
+                description:
+                    type: string
+                protocols:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.AssetProtocol'
+                accounts:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/hoptrace.v1.AssetAccount'
         hoptrace.v1.SaveChannelRequest:
             type: object
             properties:
@@ -4747,6 +5288,23 @@ components:
                 endsAt:
                     type: string
                 reason:
+                    type: string
+        hoptrace.v1.SaveSecretRequest:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                type:
+                    type: string
+                username:
+                    type: string
+                secretValue:
+                    type: string
+                passphrase:
+                    type: string
+                description:
                     type: string
         hoptrace.v1.SaveSubnetRequest:
             type: object
@@ -4933,6 +5491,15 @@ components:
                 reservedHosts:
                     type: integer
                     format: int32
+        hoptrace.v1.SyncDevicesReply:
+            type: object
+            properties:
+                created:
+                    type: integer
+                    format: int32
+                skipped:
+                    type: integer
+                    format: int32
         hoptrace.v1.SyslogEntry:
             type: object
             properties:
@@ -4954,6 +5521,27 @@ components:
                 message:
                     type: string
                 receivedAt:
+                    type: string
+        hoptrace.v1.TestAssetReply:
+            type: object
+            properties:
+                ok:
+                    type: boolean
+                address:
+                    type: string
+                port:
+                    type: integer
+                    format: int32
+                latencyMs:
+                    type: string
+                message:
+                    type: string
+        hoptrace.v1.TestAssetRequest:
+            type: object
+            properties:
+                id:
+                    type: string
+                protocol:
                     type: string
         hoptrace.v1.TestChannelReply:
             type: object
@@ -5305,6 +5893,38 @@ components:
                         type: string
                 authSource:
                     type: string
+        hoptrace.v1.VaultSecret:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                type:
+                    type: string
+                username:
+                    type: string
+                description:
+                    type: string
+                hasSecret:
+                    type: boolean
+                hasPassphrase:
+                    type: boolean
+                keyVersion:
+                    type: integer
+                    format: int32
+                sourceCredId:
+                    type: string
+                boundAccounts:
+                    type: string
+                createdBy:
+                    type: string
+                rotatedAt:
+                    type: string
+                createdAt:
+                    type: string
+                updatedAt:
+                    type: string
         hoptrace.v1.VrrpGroup:
             type: object
             properties:
@@ -5395,6 +6015,8 @@ tags:
       description: AgentService 分布式远程采集器管理与 gRPC 控制/数据通道
     - name: AlertService
       description: AlertService 实时告警中心、Webhook 通知渠道与 Syslog 日志查询
+    - name: AssetService
+      description: AssetService 堡垒机资产管理(含协议、托管账号与 SSH 主机指纹)
     - name: AuthService
       description: AuthService 登录鉴权与用户管理(RBAC)
     - name: BackupService
@@ -5423,3 +6045,5 @@ tags:
       description: SiteService 机房/办公区管理
     - name: TopologyService
       description: TopologyService 拓扑查询
+    - name: VaultService
+      description: VaultService 堡垒机凭据保险库(信封加密落库, 常规读取永不回传明文)

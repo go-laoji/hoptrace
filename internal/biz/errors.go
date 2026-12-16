@@ -39,6 +39,16 @@ var (
 	ErrReportNotFound         = errors.NotFound(v1.ErrorReason_REPORT_NOT_FOUND.String(), "inspection report not found")
 	ErrOIDCDisabled           = errors.BadRequest(v1.ErrorReason_OIDC_DISABLED.String(), "OIDC SSO is not enabled")
 	ErrOIDCExchangeFailed     = errors.Unauthorized(v1.ErrorReason_OIDC_EXCHANGE_FAILED.String(), "OIDC authentication exchange failed")
+	ErrVaultSecretNotFound    = errors.NotFound(v1.ErrorReason_VAULT_SECRET_NOT_FOUND.String(), "vault secret not found")
+	ErrVaultSecretInvalid     = errors.BadRequest(v1.ErrorReason_VAULT_SECRET_INVALID_ARGUMENT.String(), "invalid vault secret argument")
+	ErrVaultSecretInUse       = errors.Conflict(v1.ErrorReason_VAULT_SECRET_IN_USE.String(), "vault secret is bound to asset accounts")
+	ErrAssetNotFound          = errors.NotFound(v1.ErrorReason_ASSET_NOT_FOUND.String(), "asset not found")
+	ErrAssetInvalid           = errors.BadRequest(v1.ErrorReason_ASSET_INVALID_ARGUMENT.String(), "invalid asset argument")
+	ErrAssetAlreadyExists     = errors.Conflict(v1.ErrorReason_ASSET_ALREADY_EXISTS.String(), "asset already exists")
+	ErrSessionNotFound        = errors.NotFound(v1.ErrorReason_SESSION_NOT_FOUND.String(), "bastion session not found")
+	ErrSessionInvalid         = errors.BadRequest(v1.ErrorReason_SESSION_INVALID_ARGUMENT.String(), "invalid bastion session argument")
+	ErrSessionLimitReached    = errors.New(429, v1.ErrorReason_SESSION_LIMIT_REACHED.String(), "maximum concurrent bastion sessions reached")
+	ErrHostKeyMismatch        = errors.New(412, v1.ErrorReason_HOST_KEY_MISMATCH.String(), "SSH host key fingerprint mismatch")
 )
 
 // ErrCollectFailed 采集失败(设备不可达、凭据错误等)。

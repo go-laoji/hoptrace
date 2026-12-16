@@ -58,3 +58,13 @@ security:
   login_rate_limit: 10
   forbid_self_approval: false
   block_private_webhook: false
+  # 生产环境建议设为 true，未显式配置非默认 secret_key 时拒绝启动
+  require_secret_key: false
+
+bastion:
+  recordings_dir: data/recordings
+  max_sessions: 100
+  idle_timeout: 1800s
+  max_duration: 28800s
+  ticket_ttl_sec: 60
+  recording_retention_days: 90

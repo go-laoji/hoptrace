@@ -30,6 +30,8 @@ func NewGRPCServer(
 	office *service.OfficeService,
 	agent *service.AgentService,
 	report *service.ReportService,
+	vault *service.VaultService,
+	asset *service.AssetService,
 ) *grpc.Server {
 	opts := []grpc.ServerOption{
 		grpc.Middleware(
@@ -64,5 +66,7 @@ func NewGRPCServer(
 	v1.RegisterOfficeServiceServer(srv, office)
 	v1.RegisterAgentServiceServer(srv, agent)
 	v1.RegisterReportServiceServer(srv, report)
+	v1.RegisterVaultServiceServer(srv, vault)
+	v1.RegisterAssetServiceServer(srv, asset)
 	return srv
 }
