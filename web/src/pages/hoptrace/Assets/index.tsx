@@ -60,15 +60,23 @@ const PROTOCOL_COLORS: Record<string, string> = {
 };
 
 const OS_OPTIONS = [
-  { label: 'Linux', value: 'linux' },
-  { label: '华为 (VRP)', value: 'huawei' },
-  { label: '思科 (IOS/NX-OS)', value: 'cisco' },
-  { label: '华三 (Comware)', value: 'h3c' },
-  { label: '锐捷', value: 'ruijie' },
-  { label: '通用网络设备', value: 'network' },
-  { label: 'Windows', value: 'windows' },
-  { label: '其他', value: 'other' },
+  { label: '交换机 (Switch)', value: 'switch', color: 'blue' },
+  { label: '路由器 (Router)', value: 'router', color: 'cyan' },
+  { label: '防火墙 (Firewall)', value: 'firewall', color: 'volcano' },
+  { label: '无线控制器 (WLAN-AC)', value: 'wlan-ac', color: 'magenta' },
+  { label: 'Linux', value: 'linux', color: 'green' },
+  { label: 'Windows', value: 'windows', color: 'geekblue' },
+  { label: '华为 (VRP)', value: 'huawei', color: 'red' },
+  { label: '思科 (IOS/NX-OS)', value: 'cisco', color: 'blue' },
+  { label: '华三 (Comware)', value: 'h3c', color: 'purple' },
+  { label: '锐捷', value: 'ruijie', color: 'cyan' },
+  { label: '通用网络设备', value: 'network', color: 'default' },
+  { label: '其他', value: 'other', color: 'default' },
 ];
+
+const OS_META: Record<string, { label: string; color: string }> = Object.fromEntries(
+  OS_OPTIONS.map((o) => [o.value, { label: o.label, color: o.color }]),
+);
 
 const AssetsPage: React.FC = () => {
   const access = useAccess();
@@ -159,10 +167,13 @@ const AssetsPage: React.FC = () => {
     {
       title: '系统类型',
       dataIndex: 'osType',
-      width: 110,
+      width: 150,
       valueType: 'select',
       fieldProps: { options: OS_OPTIONS },
-      render: (_, r) => <Tag>{r.osType || '-'}</Tag>,
+      render: (_, r) => {
+        const meta = OS_META[r.osType];
+        return <Tag color={meta?.color}>{meta?.label || r.osType || '-'}</Tag>;
+      },
     },
     {
       title: '接入协议',
@@ -508,7 +519,9 @@ const AssetsPage: React.FC = () => {
             <Descriptions bordered size="small" column={2}>
               <Descriptions.Item label="地址">{detailAsset.address}</Descriptions.Item>
               <Descriptions.Item label="站点">{detailAsset.site || '-'}</Descriptions.Item>
-              <Descriptions.Item label="系统类型">{detailAsset.osType}</Descriptions.Item>
+              <Descriptions.Item label="系统类型">
+                {OS_META[detailAsset.osType]?.label || detailAsset.osType || '-'}
+              </Descriptions.Item>
               <Descriptions.Item label="厂商">{detailAsset.vendor || '-'}</Descriptions.Item>
               <Descriptions.Item label="描述" span={2}>
                 {detailAsset.description || '-'}

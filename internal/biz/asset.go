@@ -290,7 +290,7 @@ func (uc *AssetUsecase) SyncFromDevices(ctx context.Context) (created, skipped i
 			continue
 		}
 		osType := strings.ToLower(strings.TrimSpace(d.Family))
-		if osType == "" {
+		if osType == "" || osType == FamilyUnknown {
 			osType = "network"
 		}
 		tags := []string{"network-device"}
