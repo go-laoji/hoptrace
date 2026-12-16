@@ -164,6 +164,29 @@ func TestTelnetGateway_IACAndAutoLogin(t *testing.T) {
 	}
 }
 
+func TestTelnetGateway_BackspaceMapping(t *testing.T) {
+	c1, c2 := net.Pipe()
+	defer c1.Close()
+	defer c2.Close()
+
+	ts := &telnetStream{conn: c1, mapDelToBS: true}
+	gotCh := make(chan []byte, 1)
+	go func() {
+		buf := make([]byte, 16)
+		n, _ := c2.Read(buf)
+		gotCh <- buf[:n]
+	}()
+
+	if _, err := ts.Write([]byte{'a', 'b', 0x7f, 'c'}); err != nil {
+		t.Fatalf("Write failed: %v", err)
+	}
+	got := <-gotCh
+	want := []byte{'a', 'b', 0x08, 'c'}
+	if string(got) != string(want) {
+		t.Fatalf("expected %x, got %x", want, got)
+	}
+}
+
 func TestSSHGateway_PasswordAndTOFU(t *testing.T) {
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {

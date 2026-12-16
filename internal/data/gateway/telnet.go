@@ -10,6 +10,7 @@ import (
 	"net"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -38,18 +39,21 @@ type telnetParams struct {
 	LoginPrompt    string `json:"telnet_login_prompt"`
 	PasswordPrompt string `json:"telnet_password_prompt"`
 	Term           string `json:"term"`
+	// Backspace 退格键映射策略: "bs"(默认，将 xterm.js 的 0x7F 转为 0x08 适配交换机/网络设备) / "del"(保持 0x7F)
+	Backspace string `json:"backspace"`
 }
 
 type telnetStream struct {
-	conn   net.Conn
-	wmu    sync.Mutex
-	cols   int
-	rows   int
-	term   string
-	outPR  *io.PipeReader
-	outPW  *io.PipeWriter
-	closed chan struct{}
-	once   sync.Once
+	conn         net.Conn
+	wmu          sync.Mutex
+	cols         int
+	rows         int
+	term         string
+	mapDelToBS   bool
+	outPR        *io.PipeReader
+	outPW        *io.PipeWriter
+	closed       chan struct{}
+	once         sync.Once
 
 	// 可选自动登录状态
 	username     string
@@ -108,6 +112,7 @@ func dialTelnet(ctx context.Context, req *biz.DialRequest) (biz.TerminalStream, 
 		cols:       cols,
 		rows:       rows,
 		term:       term,
+		mapDelToBS: !strings.EqualFold(strings.TrimSpace(params.Backspace), "del"),
 		outPR:      pr,
 		outPW:      pw,
 		closed:     make(chan struct{}),
@@ -126,10 +131,14 @@ func (t *telnetStream) Read(p []byte) (int, error) {
 }
 
 func (t *telnetStream) Write(p []byte) (int, error) {
-	// 对用户输入中的 0xFF 做 IAC 转义，并将孤立 LF 规范为 CRLF（保留已有的 CR）
+	// 对用户输入中的 0xFF 做 IAC 转义；默认将 xterm.js 的退格键 0x7F(DEL) 映射为 0x08(BS) 以适配网络设备/Telnet 服务端
 	var buf bytes.Buffer
 	buf.Grow(len(p) + 4)
 	for _, b := range p {
+		if b == 0x7f && t.mapDelToBS {
+			buf.WriteByte(0x08)
+			continue
+		}
 		if b == iacIAC {
 			buf.WriteByte(iacIAC)
 		}
