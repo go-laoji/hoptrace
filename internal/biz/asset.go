@@ -276,11 +276,21 @@ func (uc *AssetUsecase) SyncFromDevices(ctx context.Context) (created, skipped i
 	if uc.devices == nil {
 		return 0, 0, nil
 	}
-	devs, _, err := uc.devices.List(ctx, DeviceFilter{}, 1, 5000)
+	devs, err := uc.devices.ListAll(ctx)
 	if err != nil {
 		return 0, 0, err
 	}
+	var allowedSiteSet map[string]bool
+	if c, ok := ClaimsFromContext(ctx); ok && len(c.AllowedSites) > 0 && c.Role != UserRoleAdmin {
+		allowedSiteSet = make(map[string]bool, len(c.AllowedSites))
+		for _, s := range c.AllowedSites {
+			allowedSiteSet[s] = true
+		}
+	}
 	for _, d := range devs {
+		if len(allowedSiteSet) > 0 && !allowedSiteSet[d.Site] {
+			continue
+		}
 		if !d.Managed || strings.TrimSpace(d.MgmtIP) == "" {
 			skipped++
 			continue

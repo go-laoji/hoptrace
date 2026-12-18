@@ -2,6 +2,7 @@ package data
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"hoptrace/internal/biz"
@@ -130,5 +131,51 @@ func TestVaultAndAssetLifecycle(t *testing.T) {
 	c, sk, errs := assetUC.ImportCSV(ctx, csvBody)
 	if c != 2 || sk != 0 || len(errs) != 0 {
 		t.Fatalf("ImportCSV unexpected: created=%d skipped=%d errs=%v", c, sk, errs)
+	}
+}
+
+func TestSyncFromDevices_Over50Devices(t *testing.T) {
+	d, cleanup := newTestBastionData(t)
+	defer cleanup()
+
+	ctx := biz.WithClaims(context.Background(), &biz.AuthClaims{
+		Username: "admin",
+		Role:     biz.UserRoleAdmin,
+	})
+	devRepo := NewDeviceRepo(d)
+	vaultRepo := NewVaultRepo(d)
+	assetRepo := NewAssetRepo(d)
+	auditRepo := NewAuditRepo(d)
+	assetUC := biz.NewAssetUsecase(assetRepo, devRepo, vaultRepo, auditRepo)
+
+	const total = 65
+	for i := 1; i <= total; i++ {
+		_, err := devRepo.Create(ctx, &biz.Device{
+			Name:    fmt.Sprintf("SW-%03d", i),
+			MgmtIP:  fmt.Sprintf("10.10.0.%d", i),
+			Site:    "HQ",
+			Family:  biz.FamilySwitch,
+			Managed: true,
+		})
+		if err != nil {
+			t.Fatalf("create device %d: %v", i, err)
+		}
+	}
+
+	created, skipped, err := assetUC.SyncFromDevices(ctx)
+	if err != nil {
+		t.Fatalf("SyncFromDevices 1: %v", err)
+	}
+	if created != total || skipped != 0 {
+		t.Fatalf("expected created=%d skipped=0, got created=%d skipped=%d", total, created, skipped)
+	}
+
+	// 二次同步应全部跳过，且覆盖全部 65 台设备
+	created2, skipped2, err := assetUC.SyncFromDevices(ctx)
+	if err != nil {
+		t.Fatalf("SyncFromDevices 2: %v", err)
+	}
+	if created2 != 0 || skipped2 != total {
+		t.Fatalf("expected created=0 skipped=%d, got created=%d skipped=%d", total, created2, skipped2)
 	}
 }
