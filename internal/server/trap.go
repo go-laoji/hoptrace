@@ -67,7 +67,20 @@ func (s *TrapServer) Start(ctx context.Context) error {
 	}
 	tl := gosnmp.NewTrapListener()
 	tl.OnNewTrap = s.handleTrap
-	params := *gosnmp.Default
+	// 避免拷贝 gosnmp.Default (内含 sync/atomic.noCopy 锁字段)
+	d := gosnmp.Default
+	params := gosnmp.GoSNMP{
+		Port:               d.Port,
+		Transport:          d.Transport,
+		Community:          d.Community,
+		Version:            d.Version,
+		Timeout:            d.Timeout,
+		Retries:            d.Retries,
+		ExponentialTimeout: d.ExponentialTimeout,
+		MaxOids:            d.MaxOids,
+		MaxRepetitions:     d.MaxRepetitions,
+		Context:            ctx,
+	}
 	// 若凭据库存在 SNMPv3 凭据, 自动装配 USM 参数以支持 SNMPv3 加密 Trap (同时仍兼容 v1/v2c)
 	if s.creds != nil {
 		if list, err := s.creds.List(ctx); err == nil {

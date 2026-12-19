@@ -118,9 +118,16 @@ func DefaultPortForProtocol(proto string) int {
 	}
 }
 
+func checkAssetSiteAccess(ctx context.Context, site string) error {
+	if strings.TrimSpace(site) == "" {
+		return nil
+	}
+	return CheckSiteAccess(ctx, site)
+}
+
 func (uc *AssetUsecase) List(ctx context.Context, f AssetFilter) ([]*Asset, error) {
-	if c, ok := ClaimsFromContext(ctx); ok && len(c.AllowedSites) > 0 && c.Role != UserRoleAdmin {
-		f.AllowedSites = c.AllowedSites
+	if allowed, restricted := AllowedSitesFromContext(ctx); restricted {
+		f.AllowedSites = allowed
 	}
 	return uc.repo.List(ctx, f)
 }
@@ -129,7 +136,14 @@ func (uc *AssetUsecase) Get(ctx context.Context, id uint) (*Asset, error) {
 	if id == 0 {
 		return nil, ErrAssetInvalid
 	}
-	return uc.repo.Get(ctx, id)
+	a, err := uc.repo.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkAssetSiteAccess(ctx, a.Site); err != nil {
+		return nil, err
+	}
+	return a, nil
 }
 
 func (uc *AssetUsecase) Save(ctx context.Context, a *Asset) (*Asset, error) {
@@ -240,9 +254,18 @@ func (uc *AssetUsecase) Save(ctx context.Context, a *Asset) (*Asset, error) {
 		if err != nil {
 			return nil, err
 		}
+		if err := checkAssetSiteAccess(ctx, old.Site); err != nil {
+			return nil, err
+		}
+		if err := checkAssetSiteAccess(ctx, a.Site); err != nil {
+			return nil, err
+		}
 		a.CreatedAt = old.CreatedAt
 		a.UpdatedAt = now
 	} else {
+		if err := checkAssetSiteAccess(ctx, a.Site); err != nil {
+			return nil, err
+		}
 		a.CreatedAt = now
 		a.UpdatedAt = now
 	}
@@ -263,6 +286,13 @@ func (uc *AssetUsecase) Save(ctx context.Context, a *Asset) (*Asset, error) {
 func (uc *AssetUsecase) Delete(ctx context.Context, id uint) error {
 	if id == 0 {
 		return ErrAssetInvalid
+	}
+	a, err := uc.repo.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := checkAssetSiteAccess(ctx, a.Site); err != nil {
+		return err
 	}
 	if err := uc.repo.Delete(ctx, id); err != nil {
 		return err
@@ -420,6 +450,9 @@ func (uc *AssetUsecase) TestConnectivity(ctx context.Context, id uint, protocol 
 	if err != nil {
 		return nil, err
 	}
+	if err := checkAssetSiteAccess(ctx, a.Site); err != nil {
+		return nil, err
+	}
 	protocol = strings.ToLower(strings.TrimSpace(protocol))
 	port := 0
 	for _, p := range a.Protocols {
@@ -489,6 +522,13 @@ func (uc *AssetUsecase) VerifyOrTrustHostKey(ctx context.Context, assetID uint, 
 func (uc *AssetUsecase) ResetKnownHost(ctx context.Context, assetID, hostID uint) error {
 	if assetID == 0 || hostID == 0 {
 		return ErrAssetInvalid
+	}
+	a, err := uc.repo.Get(ctx, assetID)
+	if err != nil {
+		return err
+	}
+	if err := checkAssetSiteAccess(ctx, a.Site); err != nil {
+		return err
 	}
 	if err := uc.repo.DeleteKnownHost(ctx, assetID, hostID); err != nil {
 		return err

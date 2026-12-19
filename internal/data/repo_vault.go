@@ -34,6 +34,8 @@ func (r *vaultRepo) toBiz(p *VaultSecretPO, boundCount int64) (*biz.VaultSecret,
 		Username:      p.Username,
 		SecretValue:   secVal,
 		Passphrase:    passVal,
+		HasSecret:     p.Ciphertext != "",
+		HasPassphrase: p.PassCiphertext != "",
 		Description:   p.Description,
 		KeyVersion:    p.KeyVersion,
 		SourceCredID:  p.SourceCredID,
@@ -105,11 +107,24 @@ func (r *vaultRepo) List(ctx context.Context, f biz.VaultFilter) ([]*biz.VaultSe
 
 	out := make([]*biz.VaultSecret, 0, len(pos))
 	for i := range pos {
-		item, err := r.toBiz(&pos[i], countMap[pos[i].ID])
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, item)
+		p := &pos[i]
+		// 列表仅返回元数据，不在内存中解密全部密文，兼顾性能与最小暴露面
+		out = append(out, &biz.VaultSecret{
+			ID:            p.ID,
+			Name:          p.Name,
+			Type:          p.Type,
+			Username:      p.Username,
+			HasSecret:     p.Ciphertext != "",
+			HasPassphrase: p.PassCiphertext != "",
+			Description:   p.Description,
+			KeyVersion:    p.KeyVersion,
+			SourceCredID:  p.SourceCredID,
+			BoundAccounts: countMap[p.ID],
+			CreatedBy:     p.CreatedBy,
+			RotatedAt:     p.RotatedAt,
+			CreatedAt:     p.CreatedAt,
+			UpdatedAt:     p.UpdatedAt,
+		})
 	}
 	return out, nil
 }

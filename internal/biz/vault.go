@@ -23,6 +23,8 @@ type VaultSecret struct {
 	Username      string
 	SecretValue   string
 	Passphrase    string
+	HasSecret     bool
+	HasPassphrase bool
 	Description   string
 	KeyVersion    int
 	SourceCredID  uint

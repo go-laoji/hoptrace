@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"hoptrace/internal/biz"
@@ -171,16 +172,10 @@ func wsTermHandler(
 			sendNotice("\x1b[33m[HopTrace] Warning: Telnet transmits in plaintext; session is being recorded.\x1b[0m\r\n")
 		}
 
-		idleTimer := time.NewTimer(opts.IdleTimeout)
-		defer idleTimer.Stop()
+		var lastActivity atomic.Int64
+		lastActivity.Store(time.Now().UnixNano())
 		resetIdle := func() {
-			if !idleTimer.Stop() {
-				select {
-				case <-idleTimer.C:
-				default:
-				}
-			}
-			idleTimer.Reset(opts.IdleTimeout)
+			lastActivity.Store(time.Now().UnixNano())
 		}
 
 		closeReason := "closed"
@@ -193,20 +188,36 @@ func wsTermHandler(
 			reasonMu.Unlock()
 		}
 
-		// 监听超时与管理员强制断开
+		// 监听超时与管理员强制断开(无锁原子时间戳，避免多 goroutine 并发 Reset time.Timer 竞态)
 		go func() {
-			select {
-			case <-sessCtx.Done():
-				setReason("session ended or terminated")
-				sendNotice("\r\n\x1b[33m[HopTrace] Session closed by server.\x1b[0m\r\n")
-				_ = stream.Close()
-				_ = conn.Close()
-			case <-idleTimer.C:
-				setReason("idle timeout")
-				sendNotice("\r\n\x1b[33m[HopTrace] Session closed due to idle timeout.\x1b[0m\r\n")
-				cancel()
-				_ = stream.Close()
-				_ = conn.Close()
+			checkInterval := 30 * time.Second
+			if opts.IdleTimeout < checkInterval && opts.IdleTimeout > 0 {
+				checkInterval = opts.IdleTimeout / 2
+				if checkInterval < 50*time.Millisecond {
+					checkInterval = 50 * time.Millisecond
+				}
+			}
+			ticker := time.NewTicker(checkInterval)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-sessCtx.Done():
+					setReason("session ended or terminated")
+					sendNotice("\r\n\x1b[33m[HopTrace] Session closed by server.\x1b[0m\r\n")
+					_ = stream.Close()
+					_ = conn.Close()
+					return
+				case <-ticker.C:
+					idleFor := time.Since(time.Unix(0, lastActivity.Load()))
+					if idleFor >= opts.IdleTimeout {
+						setReason("idle timeout")
+						sendNotice("\r\n\x1b[33m[HopTrace] Session closed due to idle timeout.\x1b[0m\r\n")
+						cancel()
+						_ = stream.Close()
+						_ = conn.Close()
+						return
+					}
+				}
 			}
 		}()
 
@@ -294,6 +305,7 @@ func sessionRecordingHandler(sessionUC *biz.SessionUsecase, authUC *biz.AuthUsec
 			nethttp.Error(w, "method not allowed", nethttp.StatusMethodNotAllowed)
 			return
 		}
+		var claims *biz.AuthClaims
 		if authUC != nil && authUC.Enabled() {
 			tok := strings.TrimSpace(r.URL.Query().Get("token"))
 			if tok == "" {
@@ -301,10 +313,13 @@ func sessionRecordingHandler(sessionUC *biz.SessionUsecase, authUC *biz.AuthUsec
 					tok = strings.TrimPrefix(h, "Bearer ")
 				}
 			}
-			if _, err := authUC.ValidateToken(r.Context(), tok); err != nil {
+			c, err := authUC.ValidateToken(r.Context(), tok)
+			if err != nil {
 				nethttp.Error(w, "unauthorized", nethttp.StatusUnauthorized)
 				return
 			}
+			claims = c
+			r = r.WithContext(biz.WithClaims(r.Context(), c))
 		}
 
 		const prefix = "/api/v1/sessions/"
@@ -323,6 +338,10 @@ func sessionRecordingHandler(sessionUC *biz.SessionUsecase, authUC *biz.AuthUsec
 		sess, err := sessionUC.Get(r.Context(), sessionID)
 		if err != nil || sess.RecordingPath == "" {
 			nethttp.NotFound(w, r)
+			return
+		}
+		if claims != nil && claims.Role != biz.UserRoleAdmin && sess.Username != claims.Username {
+			nethttp.Error(w, "forbidden", nethttp.StatusForbidden)
 			return
 		}
 		// 防止路径穿越：确保录像文件位于配置的 recordings_dir 之下

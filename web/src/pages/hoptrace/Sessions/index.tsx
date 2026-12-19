@@ -91,6 +91,8 @@ const CastPlayerModal: React.FC<{
 
   useEffect(() => {
     if (!session) return;
+    let cancelled = false;
+    let initTimer: number | null = null;
     setLoading(true);
     setPlaying(false);
     setCurrentTime(0);
@@ -98,13 +100,14 @@ const CastPlayerModal: React.FC<{
 
     fetchSessionRecordingText(session.id)
       .then((text) => {
+        if (cancelled) return;
         setRawCast(text);
         const parsed = parseAsciicast(text);
         setFrames(parsed.frames);
         setDuration(parsed.duration);
 
-        setTimeout(() => {
-          if (!containerRef.current) return;
+        initTimer = window.setTimeout(() => {
+          if (cancelled || !containerRef.current) return;
           termRef.current?.dispose();
           const term = new Terminal({
             cols: parsed.width,
@@ -128,11 +131,19 @@ const CastPlayerModal: React.FC<{
         }, 80);
       })
       .catch((e) => {
-        message.error(e?.message || '录像加载失败');
+        if (!cancelled) {
+          message.error(e?.message || '录像加载失败');
+        }
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      });
 
     return () => {
+      cancelled = true;
+      if (initTimer !== null) window.clearTimeout(initTimer);
       if (timerRef.current) window.clearTimeout(timerRef.current);
       termRef.current?.dispose();
       termRef.current = null;

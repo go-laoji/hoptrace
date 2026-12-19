@@ -162,26 +162,26 @@ const TerminalPane: React.FC<{
   }, [tab.key, tab.wsPath]);
 
   useEffect(() => {
-    if (active && fitRef.current && termRef.current) {
-      setTimeout(() => {
-        try {
-          const term = termRef.current;
-          fitRef.current?.fit();
-          term?.focus();
-          if (term && wsRef.current?.readyState === WebSocket.OPEN) {
-            wsRef.current.send(
-              JSON.stringify({
-                type: 'resize',
-                cols: term.cols,
-                rows: term.rows,
-              }),
-            );
-          }
-        } catch {
-          // ignore
+    if (!active || !fitRef.current || !termRef.current) return;
+    const t = window.setTimeout(() => {
+      try {
+        const term = termRef.current;
+        fitRef.current?.fit();
+        term?.focus();
+        if (term && wsRef.current?.readyState === WebSocket.OPEN) {
+          wsRef.current.send(
+            JSON.stringify({
+              type: 'resize',
+              cols: term.cols,
+              rows: term.rows,
+            }),
+          );
         }
-      }, 60);
-    }
+      } catch {
+        // ignore
+      }
+    }, 60);
+    return () => window.clearTimeout(t);
   }, [active]);
 
   return (
