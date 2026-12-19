@@ -2,6 +2,7 @@ package snmpx
 
 import (
 	"context"
+	"math"
 	"strconv"
 	"strings"
 
@@ -199,49 +200,115 @@ func (huaweiDriver) ReadPortPoEWatts(ctx context.Context, sess Session) map[int]
 	return out
 }
 
+// parseHuaweiOpticalPower 将华为光功率值转换为 dBm。
+// 华为 VRP S9300 等真机返回正整数 μW(微瓦), -1 表示无光模块/无效, 0 表示无光(LOS);
+// 部分新版设备或模拟器返回负整数 0.01 dBm(范围 -4000..-2)。
+func parseHuaweiOpticalPower(v int64) (float64, bool) {
+	if v == 0 || v == -1 || v <= -4000 || v >= 100000 {
+		return 0, false
+	}
+	if v > 0 {
+		return 10 * math.Log10(float64(v)/1000.0), true
+	}
+	return float64(v) / 100.0, true
+}
+
+// parseHuaweiBiasMa 将华为偏置电流转换为 mA。
+// 真机 S9300 返回 μA(微安, 通常 >1000), 模拟器/旧口径返回 0.01 mA。
+func parseHuaweiBiasMa(v int64) (float64, bool) {
+	if v <= 0 {
+		return 0, false
+	}
+	if v >= 1000 {
+		return float64(v) / 1000.0, true
+	}
+	return float64(v) / 100.0, true
+}
+
 func (huaweiDriver) ReadOpticalDOM(ctx context.Context, sess Session) map[int]PortOpticalDOM {
 	rxPdus, err := sess.Walk(ctx, oidHwOptRxDbm)
 	if err != nil || len(rxPdus) == 0 {
 		return nil
 	}
 	out := make(map[int]PortOpticalDOM, len(rxPdus))
+	idxs := make([]int, 0, len(rxPdus))
 	for _, p := range rxPdus {
 		idx, err := strconv.Atoi(suffix(p.OID, oidHwOptRxDbm))
 		if err != nil || idx <= 0 {
 			continue
 		}
-		v := pduInt64(p)
-		if v == 0 || v <= -4000 || v >= 2000 {
+		rxDbm, ok := parseHuaweiOpticalPower(pduInt64(p))
+		if !ok {
 			continue
 		}
-		d := out[idx]
-		d.RxDbm = float64(v) / 100.0
-		out[idx] = d
+		out[idx] = PortOpticalDOM{RxDbm: rxDbm}
+		idxs = append(idxs, idx)
 	}
 	if len(out) == 0 {
 		return nil
 	}
-	walkOpt := func(oid string, fn func(d *PortOpticalDOM, p PDU)) {
-		pdus, err := sess.Walk(ctx, oid)
-		if err != nil {
-			return
-		}
-		for _, p := range pdus {
-			idx, err := strconv.Atoi(suffix(p.OID, oid))
+
+	// 仅对存在有效光模块的索引做批量 Get, 避免整表 Walk 在框式交换机(S9306/S9312)上超时
+	const oidEntPhysName = "1.3.6.1.2.1.47.1.1.1.1.7"
+	getOpt := func(baseOID string, fn func(d *PortOpticalDOM, p PDU)) {
+		const batchSize = 20
+		for i := 0; i < len(idxs); i += batchSize {
+			end := i + batchSize
+			if end > len(idxs) {
+				end = len(idxs)
+			}
+			oids := make([]string, 0, end-i)
+			for _, idx := range idxs[i:end] {
+				oids = append(oids, baseOID+"."+strconv.Itoa(idx))
+			}
+			pdus, err := sess.Get(ctx, oids)
 			if err != nil {
 				continue
 			}
-			if cur, ok := out[idx]; ok {
-				fn(&cur, p)
-				out[idx] = cur
+			for _, p := range pdus {
+				idx, err := strconv.Atoi(suffix(p.OID, baseOID))
+				if err != nil {
+					continue
+				}
+				if cur, ok := out[idx]; ok {
+					fn(&cur, p)
+					out[idx] = cur
+				}
 			}
 		}
 	}
-	walkOpt(oidHwOptTxDbm, func(d *PortOpticalDOM, p PDU) { d.TxDbm = float64(pduInt64(p)) / 100.0 })
-	walkOpt(oidHwOptTemp, func(d *PortOpticalDOM, p PDU) { d.TempC = float64(pduInt64(p)) })
-	walkOpt(oidHwOptBias, func(d *PortOpticalDOM, p PDU) { d.BiasMa = float64(pduInt64(p)) / 100.0 })
-	walkOpt(oidHwOptSerial, func(d *PortOpticalDOM, p PDU) { d.Serial = pduString(p) })
-	walkOpt(oidHwOptModel, func(d *PortOpticalDOM, p PDU) { d.Model = pduString(p) })
+
+	getOpt(oidEntPhysName, func(d *PortOpticalDOM, p PDU) {
+		if name := strings.TrimSpace(pduString(p)); name != "" {
+			d.PortName = name
+		}
+	})
+	getOpt(oidHwOptTxDbm, func(d *PortOpticalDOM, p PDU) {
+		if tx, ok := parseHuaweiOpticalPower(pduInt64(p)); ok {
+			d.TxDbm = tx
+		}
+	})
+	getOpt(oidHwOptTemp, func(d *PortOpticalDOM, p PDU) {
+		v := pduInt64(p)
+		if v > -100 && v < 150 {
+			d.TempC = float64(v)
+		}
+	})
+	getOpt(oidHwOptBias, func(d *PortOpticalDOM, p PDU) {
+		if bias, ok := parseHuaweiBiasMa(pduInt64(p)); ok {
+			d.BiasMa = bias
+		}
+	})
+	getOpt(oidHwOptSerial, func(d *PortOpticalDOM, p PDU) {
+		if sn := strings.TrimSpace(pduString(p)); sn != "" {
+			d.Serial = sn
+		}
+	})
+	getOpt(oidHwOptModel, func(d *PortOpticalDOM, p PDU) {
+		if m := strings.TrimSpace(pduString(p)); m != "" {
+			d.Model = m
+		}
+	})
 	return out
 }
 

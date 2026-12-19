@@ -153,6 +153,7 @@ func readPoE(ctx context.Context, sess Session, drv VendorDriver, ifs []*biz.Int
 }
 
 // readOpticalDOM 读取光模块 DOM/DDM 诊断参数并合并到对应接口。
+// 优先按 entPhysicalName 对应接口名匹配(适配华为框式交换机 S9306/S9312)，否则回退按 ifIndex 匹配。
 func readOpticalDOM(ctx context.Context, sess Session, drv VendorDriver, ifs []*biz.Interface) {
 	if drv == nil || !drv.Capabilities().OpticalDOM || len(ifs) == 0 {
 		return
@@ -161,8 +162,22 @@ func readOpticalDOM(ctx context.Context, sess Session, drv VendorDriver, ifs []*
 	if len(domMap) == 0 {
 		return
 	}
+	byName := make(map[string]PortOpticalDOM, len(domMap))
+	for _, dom := range domMap {
+		if key := strings.ToLower(strings.TrimSpace(dom.PortName)); key != "" {
+			byName[key] = dom
+		}
+	}
 	for _, it := range ifs {
-		if dom, ok := domMap[it.IfIndex]; ok {
+		var dom PortOpticalDOM
+		var ok bool
+		if nameKey := strings.ToLower(strings.TrimSpace(it.Name)); nameKey != "" {
+			dom, ok = byName[nameKey]
+		}
+		if !ok {
+			dom, ok = domMap[it.IfIndex]
+		}
+		if ok {
 			it.OpticalPresent = true
 			it.OpticalRxDbm = math.Round(dom.RxDbm*100) / 100
 			it.OpticalTxDbm = math.Round(dom.TxDbm*100) / 100

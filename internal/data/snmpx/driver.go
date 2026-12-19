@@ -20,12 +20,13 @@ type DriverCapabilities struct {
 
 // PortOpticalDOM 单端口光模块数字诊断(DOM/DDM)指标。
 type PortOpticalDOM struct {
-	RxDbm  float64
-	TxDbm  float64
-	TempC  float64
-	BiasMa float64
-	Serial string
-	Model  string
+	PortName string // 可选: 当光模块表以 entPhysicalIndex 索引时，填入 entPhysicalName 以按接口名精确匹配
+	RxDbm    float64
+	TxDbm    float64
+	TempC    float64
+	BiasMa   float64
+	Serial   string
+	Model    string
 }
 
 // VendorDriver 厂商私有 SNMP 采集扩展接口。
