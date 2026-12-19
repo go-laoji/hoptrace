@@ -10,7 +10,7 @@ import {
   ProTable,
 } from '@ant-design/pro-components';
 import { useAccess } from '@umijs/max';
-import { Badge, Button, Card, Descriptions, Drawer, Modal, message, Popconfirm, Space, Switch, Table, Tabs, Tag } from 'antd';
+import { Badge, Button, Card, Descriptions, Drawer, Modal, message, Popconfirm, Space, Switch, Table, Tabs, Tag, Tooltip } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
 import DevicePortPanel from '@/components/DevicePortPanel';
 import MetricSparkChart from '@/components/MetricSparkChart';
@@ -588,19 +588,51 @@ const DevicesPage: React.FC = () => {
                         },
                         {
                           title: '光模块 DOM / PoE',
-                          width: 170,
-                          render: (_, it) => (
-                            <Space size={4} wrap>
-                              {it.opticalPresent && (
-                                <Tag color={(it.opticalRxDbm || 0) < -20 ? 'error' : 'cyan'}>
-                                  Rx {it.opticalRxDbm?.toFixed(1)}dBm
-                                </Tag>
-                              )}
-                              {it.poePowerW && it.poePowerW > 0 ? (
-                                <Tag color="gold">PoE {it.poePowerW.toFixed(1)}W</Tag>
-                              ) : null}
-                            </Space>
-                          ),
+                          width: 220,
+                          render: (_, it) => {
+                            const hasOptical = Boolean(it.opticalPresent);
+                            const rxLow = (it.opticalRxDbm || 0) < -20;
+                            const tempHigh = (it.opticalTempC || 0) > 70;
+                            const domTooltip = hasOptical ? (
+                              <div style={{ fontSize: 12, lineHeight: 1.7 }}>
+                                <div>收光功率 (Rx)：{it.opticalRxDbm !== undefined ? `${it.opticalRxDbm.toFixed(2)} dBm` : '-'}</div>
+                                <div>发光功率 (Tx)：{it.opticalTxDbm ? `${it.opticalTxDbm.toFixed(2)} dBm` : '-'}</div>
+                                <div>模块温度：{it.opticalTempC ? `${it.opticalTempC.toFixed(1)} ℃` : '-'}</div>
+                                <div>偏置电流：{it.opticalBiasMa ? `${it.opticalBiasMa.toFixed(1)} mA` : '-'}</div>
+                                {it.opticalModel && <div>模块型号：{it.opticalModel}</div>}
+                                {it.opticalSerial && <div>序列号：{it.opticalSerial}</div>}
+                              </div>
+                            ) : null;
+                            return (
+                              <Space size={4} wrap>
+                                {hasOptical && (
+                                  <Tooltip title={domTooltip}>
+                                    <Space size={4} wrap style={{ cursor: 'help' }}>
+                                      <Tag color={rxLow ? 'error' : 'cyan'} style={{ marginInlineEnd: 0 }}>
+                                        Rx {it.opticalRxDbm?.toFixed(1)}dBm
+                                      </Tag>
+                                      {it.opticalTxDbm ? (
+                                        <Tag color="blue" style={{ marginInlineEnd: 0 }}>
+                                          Tx {it.opticalTxDbm.toFixed(1)}dBm
+                                        </Tag>
+                                      ) : null}
+                                      {it.opticalTempC ? (
+                                        <Tag color={tempHigh ? 'error' : 'default'} style={{ marginInlineEnd: 0 }}>
+                                          {it.opticalTempC.toFixed(0)}℃
+                                        </Tag>
+                                      ) : null}
+                                    </Space>
+                                  </Tooltip>
+                                )}
+                                {it.poePowerW && it.poePowerW > 0 ? (
+                                  <Tag color="gold" style={{ marginInlineEnd: 0 }}>
+                                    PoE {it.poePowerW.toFixed(1)}W
+                                  </Tag>
+                                ) : null}
+                                {!hasOptical && !(it.poePowerW && it.poePowerW > 0) && '-'}
+                              </Space>
+                            );
+                          },
                         },
                         { title: 'LLDP 邻居', dataIndex: 'neighbor', ellipsis: true, render: (v) => v || '-' },
                         {
