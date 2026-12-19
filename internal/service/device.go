@@ -87,7 +87,7 @@ func (s *DeviceService) DeleteDevice(ctx context.Context, req *v1.DeleteDeviceRe
 }
 
 func (s *DeviceService) PollDevice(ctx context.Context, req *v1.PollDeviceRequest) (*v1.Device, error) {
-	d, err := s.uc.Poll(ctx, uint(req.GetId()))
+	d, err := s.uc.PollAsync(ctx, uint(req.GetId()))
 	if err != nil {
 		return nil, err
 	}

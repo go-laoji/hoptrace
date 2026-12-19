@@ -273,7 +273,7 @@ func (uc *DeviceUsecase) Delete(ctx context.Context, id uint) error {
 	return uc.poll.Refresh(ctx)
 }
 
-// Poll 立即采集并刷新派生数据。
+// Poll 立即采集并刷新派生数据(同步)。
 func (uc *DeviceUsecase) Poll(ctx context.Context, id uint) (*Device, error) {
 	if _, err := uc.repo.Get(ctx, id); err != nil {
 		return nil, err
@@ -282,6 +282,33 @@ func (uc *DeviceUsecase) Poll(ctx context.Context, id uint) (*Device, error) {
 		return nil, err
 	}
 	return uc.repo.Get(ctx, id)
+}
+
+// PollAsync 异步触发单台设备采集与派生刷新，避免手动采集阻塞 HTTP 请求导致前端超时。
+func (uc *DeviceUsecase) PollAsync(ctx context.Context, id uint) (*Device, error) {
+	d, err := uc.repo.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if !d.Managed {
+		return nil, ErrDeviceInvalidArgument
+	}
+	if uc.poll.IsInFlight(id) {
+		return d, nil
+	}
+	go func() {
+		defer func() {
+			if rec := recover(); rec != nil {
+				log.Error("async PollAndRefresh panic recovered", "device_id", id, "err", rec)
+			}
+		}()
+		bgCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		if err := uc.poll.PollAndRefresh(bgCtx, id); err != nil {
+			log.Warn("async device poll failed", "device_id", id, "err", err)
+		}
+	}()
+	return d, nil
 }
 
 func (uc *DeviceUsecase) Interfaces(ctx context.Context, id uint) ([]*Interface, error) {
@@ -409,6 +436,14 @@ func (uc *PollUsecase) release(id uint) {
 	uc.mu.Lock()
 	delete(uc.inflight, id)
 	uc.mu.Unlock()
+}
+
+// IsInFlight 查询指定设备当前是否正在采集中。
+func (uc *PollUsecase) IsInFlight(id uint) bool {
+	uc.mu.Lock()
+	_, ok := uc.inflight[id]
+	uc.mu.Unlock()
+	return ok
 }
 
 // PollDevice 采集单台设备并保存快照(不触发拓扑/终端刷新)。同一设备同一时刻只允许一个采集。

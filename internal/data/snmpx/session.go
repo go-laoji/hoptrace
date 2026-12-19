@@ -92,7 +92,7 @@ func (d *GoSNMPDialer) dialWithVLAN(ctx context.Context, t biz.Target, vlan int)
 		Timeout:            timeout,
 		Retries:            retries,
 		MaxRepetitions:     maxRep,
-		ExponentialTimeout: true,
+		ExponentialTimeout: false,
 		Context:            ctx,
 	}
 
@@ -239,14 +239,22 @@ func (s *goSNMPSession) Walk(ctx context.Context, rootOID string) ([]PDU, error)
 		return out, err
 	}
 	err := s.g.BulkWalk(root, collectFn)
-	// 部分 SMB 路由器/网关(如部分锐捷/TP-Link/老旧设备)对 GetBulk 兼容不佳, 自动降级为标准 GetNext Walk
-	if err != nil && len(out) == 0 && ctx.Err() == nil {
+	// 部分老旧设备对 GetBulk 兼容不佳会返回协议错误; 但若是 UDP 超时/无响应则不再重复发起 GetNext, 避免耗时翻倍
+	if err != nil && len(out) == 0 && ctx.Err() == nil && !isTimeoutErr(err) {
 		out = nil
 		if nextErr := s.g.Walk(root, collectFn); nextErr == nil {
 			return out, nil
 		}
 	}
 	return out, err
+}
+
+func isTimeoutErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "timeout") || strings.Contains(msg, "i/o timeout") || strings.Contains(msg, "deadline exceeded")
 }
 
 func (s *goSNMPSession) Close() error {

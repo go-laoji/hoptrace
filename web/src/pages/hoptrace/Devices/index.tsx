@@ -111,8 +111,8 @@ const DevicesPage: React.FC = () => {
     setPollingId(d.id);
     try {
       await pollDevice(d.id);
-      message.success(`已重新采集 ${d.name || d.mgmtIp}`);
-      actionRef.current?.reload();
+      message.success(`已提交 ${d.name || d.mgmtIp} 后台采集任务，请稍后刷新查看最新数据`);
+      window.setTimeout(() => actionRef.current?.reload(), 3000);
     } finally {
       setPollingId(null);
     }
